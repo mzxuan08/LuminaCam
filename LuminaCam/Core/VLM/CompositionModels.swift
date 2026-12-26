@@ -1,6 +1,6 @@
 import Foundation
 
-enum Photographer: String, Sendable {
+enum Photographer: String, Sendable, Hashable {
     case off, romy, nick
 }
 
