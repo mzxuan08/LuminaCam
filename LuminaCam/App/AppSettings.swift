@@ -47,7 +47,7 @@ final class AppSettings {
 
     init(defaults: UserDefaults = .standard, usesKeychain: Bool? = nil) {
         self.defaults = defaults
-        self.usesKeychain = usesKeychain ?? (defaults == .standard)
+        self.usesKeychain = usesKeychain ?? (defaults === UserDefaults.standard)
         baseURL = defaults.string(forKey: "baseURL") ?? "https://generativelanguage.googleapis.com/v1beta/openai"
         model = defaults.string(forKey: "model") ?? "gemini-helium"
         mock = defaults.bool(forKey: "mockVLM")
@@ -61,6 +61,7 @@ final class AppSettings {
         if self.usesKeychain {
             if let stored = KeychainStore.read() {
                 apiKey = stored
+                defaults.removeObject(forKey: "apiKey")
             } else if let legacy = defaults.string(forKey: "apiKey"), !legacy.isEmpty {
                 apiKey = legacy
                 KeychainStore.write(legacy)

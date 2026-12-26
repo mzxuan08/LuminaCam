@@ -170,6 +170,13 @@ final class CameraInteractionTests: XCTestCase {
         try await waitUntil { model.lastPhoto != nil }
         XCTAssertEqual(model.lastPhoto?.size.width, model.lastPhoto?.size.height)
         XCTAssertEqual(settings.aspect, .square)
+        model.stop()
+        let relaunched = CameraViewModel(settings: settings, photos: isolatedPhotos())
+        relaunched.start()
+        defer { relaunched.stop() }
+        try await waitForCamera(relaunched)
+        let restored = try XCTUnwrap(relaunched.preview)
+        XCTAssertEqual(restored.extent.width, restored.extent.height, accuracy: 1)
     }
 
     @MainActor
