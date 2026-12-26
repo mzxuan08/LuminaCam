@@ -88,6 +88,29 @@ final class CameraInteractionTests: XCTestCase {
         XCTAssertEqual(model.preset, .natural)
         XCTAssertEqual(model.photographer, .off)
         XCTAssertNil(model.suggestion)
+        XCTAssertFalse(model.aligned)
+    }
+
+    @MainActor
+    func testSimulateAlignLocksTheRingsWithoutAutoShutter() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults)
+        settings.mock = true
+        settings.autoShutter = false
+        let model = CameraViewModel(settings: settings)
+        model.start()
+        defer { model.stop() }
+        try await waitForCamera(model)
+        model.compose(reduceMotion: true)
+        try await waitUntil { model.suggestion != nil }
+        XCTAssertFalse(model.aligned)
+        model.simulateAlign()
+        try await waitUntil(timeout: 3) { model.aligned }
+        XCTAssertTrue(model.aligned)
+        XCTAssertNil(model.lastPhoto)
+        XCTAssertEqual(model.phase, .ready)
     }
 
     @MainActor
@@ -117,8 +140,8 @@ final class CameraInteractionTests: XCTestCase {
     }
 
     @MainActor
-    private func waitUntil(_ ready: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(5)
+    private func waitUntil(timeout: TimeInterval = 5, _ ready: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(timeout)
         while !ready() {
             guard ContinuousClock.now < deadline else { throw CameraServiceError.timeout }
             try await Task.sleep(for: .milliseconds(10))

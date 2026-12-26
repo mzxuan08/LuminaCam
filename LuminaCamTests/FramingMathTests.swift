@@ -105,6 +105,18 @@ final class FramingMathTests: XCTestCase {
         XCTAssertEqual(filter.update(.zero), .zero)
     }
 
+    func testZoomNarrowsFOVAndMapsErrorOntoTheFinder() {
+        XCTAssertEqual(FramingMath.fov(source: 54, sourceZoom: 1, currentZoom: 2), 28.58557257, accuracy: 1e-7)
+        let size = CGSize(width: 300, height: 400)
+        let centered = FramingMath.screenOffset(yaw: 0, pitch: 0, size: size, horizontalFOV: 54, verticalFOV: 69)
+        XCTAssertEqual(centered, .zero)
+        let rightUp = FramingMath.screenOffset(yaw: 10, pitch: 10, size: size, horizontalFOV: 54, verticalFOV: 69)
+        XCTAssertGreaterThan(rightUp.x, 0)
+        XCTAssertLessThan(rightUp.y, 0)
+        let identity = simd_quatd(ix: 0, iy: 0, iz: 0, r: 1)
+        XCTAssertEqual(FramingMath.roll(attitude: identity), 0, accuracy: 1e-10)
+    }
+
     func testAlignmentNeedsContinuousSubThresholdErrorFor300ms() {
         var hold = AlignmentHold()
         XCTAssertFalse(hold.update(yaw: 1, pitch: 1, at: 0))
