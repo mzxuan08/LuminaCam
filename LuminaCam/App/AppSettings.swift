@@ -16,7 +16,7 @@ final class AppSettings {
         self.defaults = defaults
         baseURL = defaults.string(forKey: "baseURL") ?? "https://generativelanguage.googleapis.com/v1beta/openai"
         apiKey = defaults.string(forKey: "apiKey") ?? ""
-        model = defaults.string(forKey: "model") ?? "gemini-2.5-flash"
+        model = defaults.string(forKey: "model") ?? "gemini-helium"
         mock = defaults.bool(forKey: "mockVLM")
         applyRecommendations = defaults.object(forKey: "applyRecommendations") as? Bool ?? true
         autoShutter = defaults.bool(forKey: "autoShutter")

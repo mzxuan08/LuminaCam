@@ -80,6 +80,7 @@ final class VLMParserTests: XCTestCase {
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
         XCTAssertEqual(body["model"] as? String, "gemini-2.5-flash")
         XCTAssertEqual((body["response_format"] as? [String: String])?["type"], "json_object")
+        XCTAssertNil(body["reasoning_effort"])
         let messages = try XCTUnwrap(body["messages"] as? [[String: Any]])
         XCTAssertEqual(messages.first?["role"] as? String, "system")
         let system = try XCTUnwrap(messages.first?["content"] as? String)
@@ -96,6 +97,16 @@ final class VLMParserTests: XCTestCase {
         let source = try XCTUnwrap(CGImageSourceCreateWithData(jpeg as CFData, nil))
         let props = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any])
         XCTAssertNil(props[kCGImagePropertyGPSDictionary as String])
+
+        let helium = VLMCompositionClient(
+            baseURL: "https://generativelanguage.googleapis.com/v1beta/openai",
+            apiKey: "test-key", model: "gemini-helium", mock: false
+        )
+        let heliumBody = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: XCTUnwrap(try helium.makeRequest(for: image).httpBody)
+        ) as? [String: Any])
+        XCTAssertEqual(heliumBody["model"] as? String, "gemini-helium")
+        XCTAssertEqual(heliumBody["reasoning_effort"] as? String, "minimal")
     }
 
     func testRejectsUnsafeConfigurationAndEmptyKeyUsesOffline() {

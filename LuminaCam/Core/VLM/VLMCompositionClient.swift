@@ -87,9 +87,13 @@ struct VLMCompositionClient: Sendable {
         request.httpShouldHandleCookies = false
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try JSONSerialization.data(withJSONObject: [
+        var payload: [String: Any] = [
             "model": model, "messages": messages, "response_format": ["type": "json_object"]
-        ])
+        ]
+        // Helium defaults to high thinking, which is too slow for a viewfinder scan.
+        // Other Gemini 4 models reject "minimal", so only ask for it on Helium.
+        if model == "gemini-helium" { payload["reasoning_effort"] = "minimal" }
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
         return request
     }
 

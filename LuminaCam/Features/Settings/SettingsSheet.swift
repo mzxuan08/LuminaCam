@@ -38,7 +38,7 @@ struct SettingsSheet: View {
                     }
                     SecureField("API Key", text: $settings.apiKey)
                     LabeledContent("模型") {
-                        TextField("gemini-2.5-flash", text: $settings.model)
+                        TextField("gemini-helium", text: $settings.model)
                             .multilineTextAlignment(.trailing)
                     }
                 } header: {
