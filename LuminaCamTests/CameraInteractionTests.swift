@@ -60,9 +60,66 @@ final class CameraInteractionTests: XCTestCase {
     }
 
     @MainActor
+    func testOfflineCompositionReframesAppliesLookAndRestoresOnCancel() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults)
+        settings.mock = true
+        settings.applyRecommendations = true
+        let model = CameraViewModel(settings: settings)
+        model.preset = .natural
+        model.start()
+        defer { model.stop() }
+        try await waitForCamera(model)
+        model.selectZoom(2)
+        try await waitForCamera(model)
+        model.compose(reduceMotion: true)
+        XCTAssertEqual(model.phase, .analyzing)
+        try await waitUntil { model.suggestion != nil }
+        XCTAssertEqual(model.phase, .ready)
+        XCTAssertEqual(model.preset, .kodakGold)
+        XCTAssertEqual(model.photographer, .nick)
+        XCTAssertEqual(try XCTUnwrap(model.suggestion).target.zoom, 0.5 / 0.6, accuracy: 1e-9)
+        XCTAssertTrue(try XCTUnwrap(model.suggestion).offline)
+        model.resetComposition()
+        try await waitForCamera(model)
+        XCTAssertEqual(model.zoom, 2)
+        XCTAssertEqual(model.preset, .natural)
+        XCTAssertEqual(model.photographer, .off)
+        XCTAssertNil(model.suggestion)
+    }
+
+    @MainActor
+    func testCancelDuringScanDoesNotApplyALateSuggestion() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults)
+        settings.mock = true
+        let model = CameraViewModel(settings: settings)
+        model.start()
+        defer { model.stop() }
+        try await waitForCamera(model)
+        let original = model.zoom
+        model.compose(reduceMotion: true)
+        model.resetComposition()
+        try await waitForCamera(model)
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(model.zoom, original)
+        XCTAssertNil(model.suggestion)
+        XCTAssertNil(model.message)
+    }
+
+    @MainActor
     private func waitForCamera(_ model: CameraViewModel) async throws {
+        try await waitUntil { model.phase == .ready }
+    }
+
+    @MainActor
+    private func waitUntil(_ ready: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
-        while model.phase != .ready {
+        while !ready() {
             guard ContinuousClock.now < deadline else { throw CameraServiceError.timeout }
             try await Task.sleep(for: .milliseconds(10))
         }

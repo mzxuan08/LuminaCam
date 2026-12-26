@@ -55,7 +55,7 @@ final class MockCameraService: CameraServiceProtocol {
     func wideFrame() async throws -> WideFrame {
         try Task.checkCancellation()
         guard let sample else { throw CameraServiceError.notRunning }
-        return WideFrame(image: sample, horizontalFOV: 85, zoom: 0.5,
+        return WideFrame(image: sample, horizontalFOV: 85, verticalFOV: 104, zoom: 0.5,
                          timestamp: ProcessInfo.processInfo.systemUptime)
     }
 

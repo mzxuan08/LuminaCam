@@ -257,8 +257,9 @@ extension CaptureSession: AVCaptureVideoDataOutputSampleBufferDelegate {
         let image = source.oriented(.right).cameraPortraitCrop()
         if wide != nil {
             let zoom = mapper.displayZoom(for: device.videoZoomFactor)
-            let fov = horizontalFOV(sampleBuffer, source: source, cropped: image, device: device)
-            finishWideFrame(.success(WideFrame(image: image, horizontalFOV: fov, zoom: zoom, timestamp: timestamp)))
+            let fov = portraitFOV(sampleBuffer, source: source, cropped: image, device: device)
+            finishWideFrame(.success(WideFrame(image: image, horizontalFOV: fov.horizontal,
+                                               verticalFOV: fov.vertical, zoom: zoom, timestamp: timestamp)))
         } else if !previewInFlight {
             // Don't exhaust AVFoundation's buffer pool if rendering falls behind.
             previewInFlight = true
@@ -269,22 +270,31 @@ extension CaptureSession: AVCaptureVideoDataOutputSampleBufferDelegate {
         }
     }
 
-    private func horizontalFOV(_ buffer: CMSampleBuffer, source: CIImage, cropped: CIImage,
-                               device: AVCaptureDevice) -> Double {
+    private func portraitFOV(_ buffer: CMSampleBuffer, source: CIImage, cropped: CIImage,
+                             device: AVCaptureDevice) -> (horizontal: Double, vertical: Double) {
         if let data = CMGetAttachment(buffer, key: kCMSampleBufferAttachmentKey_CameraIntrinsicMatrix,
                                       attachmentModeOut: nil) as? Data,
            data.count >= MemoryLayout<simd_float3x3>.size {
             let matrix = data.withUnsafeBytes { $0.loadUnaligned(as: simd_float3x3.self) }
+            // The sample buffer is landscape; portrait x uses sensor y and vice versa.
+            let fx = Double(matrix.columns.0.x)
             let fy = Double(matrix.columns.1.y)
-            if fy.isFinite, fy > 0 { return 360 / .pi * atan(cropped.extent.width / (2 * fy)) }
+            if fx.isFinite, fx > 0, fy.isFinite, fy > 0 {
+                return (360 / .pi * atan(cropped.extent.width / (2 * fy)),
+                        360 / .pi * atan(cropped.extent.height / (2 * fx)))
+            }
         }
         let format = device.activeFormat
         let degrees = device.isGeometricDistortionCorrectionEnabled
             ? format.geometricDistortionCorrectedVideoFieldOfView : format.videoFieldOfView
-        let fallback = mapper.zoomRange.lowerBound < 1 ? 110.0 : 70.0
-        return ZoomMapper.portraitFOV(landscapeFOV: degrees > 0 ? Double(degrees) : fallback,
-                                      deviceFactor: device.videoZoomFactor,
-                                      shortToLongRatio: source.extent.height / source.extent.width)
+        guard degrees > 0, degrees < 180 else {
+            return mapper.zoomRange.lowerBound < 1 ? (85, 104) : (54, 69)
+        }
+        let horizontal = ZoomMapper.portraitFOV(landscapeFOV: Double(degrees),
+                                               deviceFactor: device.videoZoomFactor,
+                                               shortToLongRatio: source.extent.height / source.extent.width)
+        let aspect = cropped.extent.height / cropped.extent.width
+        return (horizontal, 360 / .pi * atan(tan(horizontal * .pi / 360) * aspect))
     }
 }
 

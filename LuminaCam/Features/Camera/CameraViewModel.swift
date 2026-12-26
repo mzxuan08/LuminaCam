@@ -4,11 +4,29 @@ import UIKit
 
 @MainActor @Observable
 final class CameraViewModel {
-    enum Phase { case stopped, starting, ready, zooming, capturing }
+    enum Phase { case stopped, starting, ready, zooming, analyzing, reframing, capturing }
 
+    struct Suggestion {
+        let composition: Composition
+        let target: FramingTarget
+        let offline: Bool
+        let applied: Bool
+    }
+
+    private struct PreviousFrame {
+        let zoom: Double
+        let preset: FilmPreset
+        let photographer: Photographer
+    }
+
+    let settings: AppSettings
     private let service: any CameraServiceProtocol
     @ObservationIgnored private var operation: Task<Void, Never>?
     @ObservationIgnored private var pendingZoom: Double?
+    @ObservationIgnored private var previous: PreviousFrame?
+    private(set) var suggestion: Suggestion?
+    private(set) var photographer: Photographer = .off
+    var scanning: Bool { phase == .analyzing || phase == .reframing }
     private(set) var phase: Phase = .stopped
     private(set) var preview: CIImage?
     private(set) var lastPhoto: UIImage?
@@ -22,7 +40,8 @@ final class CameraViewModel {
     var delay = 0
     var preset = FilmPreset.natural
 
-    init() {
+    init(settings: AppSettings = AppSettings()) {
+        self.settings = settings
         #if targetEnvironment(simulator)
         service = MockCameraService()
         zoom = 0.5
@@ -59,6 +78,9 @@ final class CameraViewModel {
         operation?.cancel()
         operation = nil
         pendingZoom = nil
+        if scanning, let previous { zoom = previous.zoom }
+        previous = nil
+        suggestion = nil
         service.onFrame = nil
         service.stop()
         preview = nil
@@ -76,6 +98,8 @@ final class CameraViewModel {
 
     func selectZoom(_ value: Double) {
         guard phase == .ready || phase == .zooming, value.isFinite else { return }
+        suggestion = nil
+        previous = nil
         let range = service.zoomRange
         let target = min(max(value, max(0.5, range.lowerBound)), min(5, range.upperBound))
         // A pinch can deliver updates faster than AVFoundation accepts them.
@@ -103,6 +127,87 @@ final class CameraViewModel {
                 message = error.localizedDescription
             }
             phase = .ready
+        }
+    }
+
+    func compose(reduceMotion: Bool = false) {
+        guard phase == .ready, suggestion == nil else { return }
+        let client = settings.client
+        let apply = settings.applyRecommendations
+        previous = PreviousFrame(zoom: zoom, preset: preset, photographer: photographer)
+        phase = .analyzing
+        operation = Task {
+            do {
+                let frame = try await service.wideFrame()
+                try Task.checkCancellation()
+                let result = try await client.analyze(frame.image)
+                try Task.checkCancellation()
+                let target = FramingMath.target(crop: result.crop, zoom: frame.zoom,
+                                                zoomRange: service.zoomRange,
+                                                horizontalFOV: frame.horizontalFOV,
+                                                verticalFOV: frame.verticalFOV)
+                phase = .reframing
+                try await ramp(to: target.zoom, animated: !reduceMotion)
+                try Task.checkCancellation()
+                if apply {
+                    preset = result.lut
+                    photographer = result.photographer
+                }
+                suggestion = Suggestion(composition: result, target: target,
+                                        offline: client.isOffline, applied: apply)
+                phase = .ready
+            } catch {
+                guard !Task.isCancelled else { return }
+                message = error.localizedDescription
+                resetComposition()
+            }
+        }
+    }
+
+    // Interpolate in stops, so zooming in and out feels equally fast. Never
+    // queue a new device change until the preceding one has completed.
+    private func ramp(to target: Double, animated: Bool) async throws {
+        let initial = zoom
+        guard initial != target else { return }
+        let start = ProcessInfo.processInfo.systemUptime
+        while true {
+            try Task.checkCancellation()
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
+            let t = animated ? min(1, elapsed / 0.45) : 1
+            let eased = t * t * (3 - 2 * t)
+            let next = t == 1 ? target : initial * pow(target / initial, eased)
+            try await service.setZoom(next)
+            try Task.checkCancellation()
+            zoom = next
+            if t == 1 { break }
+            try await Task.sleep(for: .milliseconds(16))
+        }
+    }
+
+    func resetComposition() {
+        guard let previous, scanning || phase == .ready else { return }
+        operation?.cancel()
+        self.previous = nil
+        suggestion = nil
+        preset = previous.preset
+        photographer = previous.photographer
+        // Always restore the device, even if cancellation landed between a
+        // hardware change and the corresponding UI update.
+        phase = .zooming
+        operation = Task {
+            do {
+                try await service.setZoom(previous.zoom)
+                try Task.checkCancellation()
+                zoom = previous.zoom
+            } catch {
+                guard !Task.isCancelled else { return }
+                message = error.localizedDescription
+            }
+            phase = .ready
+            if let pendingZoom {
+                self.pendingZoom = nil
+                selectZoom(pendingZoom)
+            }
         }
     }
 
@@ -135,6 +240,8 @@ final class CameraViewModel {
                 try Task.checkCancellation()
                 guard let photo else { throw CameraServiceError.capture }
                 lastPhoto = photo
+                suggestion = nil
+                previous = nil
             } catch {
                 guard !Task.isCancelled else { return }
                 message = error.localizedDescription

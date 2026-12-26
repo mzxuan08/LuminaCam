@@ -1,0 +1,135 @@
+import CoreImage
+import ImageIO
+import XCTest
+@testable import LuminaCam
+
+final class VLMParserTests: XCTestCase {
+    private let valid = """
+    {"crop_box":[0.18,0.22,0.78,0.82],"scene":"portrait_outdoor","recommended_photographer":"romy","recommended_lut":"kodak_gold","tip":"镜头略微向右平移，人物置于右三分线"}
+    """
+
+    func testParsesRawAndFencedJSON() throws {
+        let raw = try Composition.parse(valid)
+        XCTAssertEqual(raw.crop, CGRect(x: 0.18, y: 0.22, width: 0.6, height: 0.6))
+        XCTAssertEqual(raw.scene, "portrait_outdoor")
+        XCTAssertEqual(raw.photographer, .romy)
+        XCTAssertEqual(raw.lut, .kodakGold)
+        XCTAssertEqual(raw.tip, "镜头略微向右平移，人物置于右三分线")
+
+        let fenced = try Composition.parse("```json\n\(valid)\n```")
+        XCTAssertEqual(fenced.crop, raw.crop)
+        XCTAssertEqual(fenced.lut, .kodakGold)
+        let unlabeled = try Composition.parse("```\n\(valid)\n```")
+        XCTAssertEqual(unlabeled.photographer, .romy)
+    }
+
+    func testRejectsMalformedBoundsTypesAndExtraFields() {
+        let samples = [
+            "",
+            "建议：\(valid)",
+            "```json\n\(valid)\n``` trailing",
+            #"{"crop_box":[0.18,0.22,0.78],"scene":"a","recommended_photographer":"romy","recommended_lut":"kodak_gold","tip":"t"}"#,
+            #"{"crop_box":[0.18,0.22,0.18,0.82],"scene":"a","recommended_photographer":"romy","recommended_lut":"kodak_gold","tip":"t"}"#,
+            #"{"crop_box":[-0.1,0.22,0.78,0.82],"scene":"a","recommended_photographer":"romy","recommended_lut":"kodak_gold","tip":"t"}"#,
+            #"{"crop_box":[0.18,0.22,1.2,0.82],"scene":"a","recommended_photographer":"romy","recommended_lut":"kodak_gold","tip":"t"}"#,
+            #"{"crop_box":["0.18",0.22,0.78,0.82],"scene":"a","recommended_photographer":"romy","recommended_lut":"kodak_gold","tip":"t"}"#,
+            #"{"crop_box":[0.18,0.22,0.78,0.82],"scene":"","recommended_photographer":"romy","recommended_lut":"kodak_gold","tip":"t"}"#,
+            #"{"crop_box":[0.18,0.22,0.78,0.82],"scene":"a","recommended_photographer":"other","recommended_lut":"kodak_gold","tip":"t"}"#,
+            #"{"crop_box":[0.18,0.22,0.78,0.82],"scene":"a","recommended_photographer":"romy","recommended_lut":"amber","tip":"t"}"#,
+            #"{"crop_box":[0.18,0.22,0.78,0.82],"scene":"a","recommended_photographer":"romy","recommended_lut":"kodak_gold","tip":"t","extra":true}"#,
+            #"{"crop_box":[0.18,0.22,0.78,0.82],"scene":"a","recommended_photographer":"romy","recommended_lut":"kodak_gold"}"#
+        ]
+        for sample in samples {
+            XCTAssertThrowsError(try Composition.parse(sample), sample) {
+                XCTAssertEqual($0 as? VLMError, .invalidResponse)
+            }
+        }
+    }
+
+    func testCompletionEnvelopeAndServiceErrorsStayOpaque() throws {
+        let data = try JSONSerialization.data(withJSONObject: [
+            "choices": [["message": ["content": valid]]]
+        ])
+        XCTAssertEqual(try VLMCompositionClient.parseResponse(data, statusCode: 200).scene, "portrait_outdoor")
+        XCTAssertThrowsError(try VLMCompositionClient.parseResponse(Data(#"{"error":"secret"}"#.utf8), statusCode: 401)) {
+            XCTAssertEqual($0 as? VLMError, .service(401))
+            XCTAssertFalse($0.localizedDescription.contains("secret"))
+        }
+        XCTAssertThrowsError(try VLMCompositionClient.parseResponse(Data("<html>private</html>".utf8), statusCode: 200)) {
+            XCTAssertEqual($0 as? VLMError, .invalidResponse)
+            XCTAssertFalse($0.localizedDescription.contains("private"))
+        }
+    }
+
+    func testRequestUsesGeminiCompatibleEndpointAndStripsMetadata() throws {
+        let client = VLMCompositionClient(
+            baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/",
+            apiKey: "test-key", model: "gemini-2.5-flash", mock: false
+        )
+        XCTAssertFalse(client.isOffline)
+        let image = CIImage(color: .red).cropped(to: CGRect(x: 0, y: 0, width: 1536, height: 2048))
+            .settingProperties([kCGImagePropertyGPSDictionary as String: ["Latitude": 1]])
+        let request = try client.makeRequest(for: image)
+        XCTAssertEqual(request.url?.absoluteString,
+                       "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer test-key")
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+        XCTAssertEqual(body["model"] as? String, "gemini-2.5-flash")
+        XCTAssertEqual((body["response_format"] as? [String: String])?["type"], "json_object")
+        let messages = try XCTUnwrap(body["messages"] as? [[String: Any]])
+        XCTAssertEqual(messages.first?["role"] as? String, "system")
+        let system = try XCTUnwrap(messages.first?["content"] as? String)
+        XCTAssertTrue(system.contains("mobile photography director"))
+        XCTAssertTrue(system.contains("crop_box"))
+        let parts = try XCTUnwrap(messages.last?["content"] as? [[String: Any]])
+        let url = try XCTUnwrap((parts.last?["image_url"] as? [String: String])?["url"])
+        let prefix = "data:image/jpeg;base64,"
+        XCTAssertTrue(url.hasPrefix(prefix))
+        let jpeg = try XCTUnwrap(Data(base64Encoded: String(url.dropFirst(prefix.count))))
+        XCTAssertTrue(jpeg.starts(with: [0xff, 0xd8]))
+        let decoded = try XCTUnwrap(CIImage(data: jpeg))
+        XCTAssertEqual(decoded.extent.size, CGSize(width: 576, height: 768))
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(jpeg as CFData, nil))
+        let props = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any])
+        XCTAssertNil(props[kCGImagePropertyGPSDictionary as String])
+    }
+
+    func testRejectsUnsafeConfigurationAndEmptyKeyUsesOffline() {
+        for address in ["http://example.org", "https://user@example.org", "https://example.org/?key=a", ""] {
+            let client = VLMCompositionClient(baseURL: address, apiKey: "test", model: "gemini-2.5-flash", mock: false)
+            XCTAssertThrowsError(try client.makeRequest(for: .empty())) {
+                XCTAssertEqual($0 as? VLMError, .configuration)
+            }
+        }
+        let offline = VLMCompositionClient(baseURL: "https://example.org", apiKey: "  ", model: "gemini-2.5-flash", mock: false)
+        XCTAssertTrue(offline.isOffline)
+        let forced = VLMCompositionClient(baseURL: "https://example.org", apiKey: "secret", model: "gemini-2.5-flash", mock: true)
+        XCTAssertTrue(forced.isOffline)
+    }
+
+    func testOfflineMockReturnsFixedCompositionAfterDelay() async throws {
+        let client = VLMCompositionClient(baseURL: "https://example.org", apiKey: "", model: "gemini-2.5-flash", mock: false)
+        let start = ContinuousClock.now
+        let result = try await client.analyze(CIImage(color: .blue).cropped(to: CGRect(x: 0, y: 0, width: 30, height: 40)))
+        XCTAssertGreaterThanOrEqual(start.duration(to: .now), .milliseconds(400))
+        XCTAssertEqual(result.crop, CGRect(x: 0.18, y: 0.16, width: 0.6, height: 0.6))
+        XCTAssertEqual(result.scene, "landscape")
+        XCTAssertEqual(result.photographer, .nick)
+        XCTAssertEqual(result.lut, .kodakGold)
+        XCTAssertEqual(result.tip, "镜头稍向左上方移动，让海岸线落在下三分线。")
+    }
+
+    func testCancelledOfflineRequestDoesNotReturnAResult() async {
+        let client = VLMCompositionClient(baseURL: "https://example.org", apiKey: "", model: "m", mock: true)
+        let task = Task { try await client.analyze(.empty()) }
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("cancelled mock should throw")
+        } catch is CancellationError {
+        } catch {
+            XCTFail("unexpected \(error)")
+        }
+    }
+}
