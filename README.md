@@ -1,6 +1,6 @@
 # LuminaCam
 
-Native portrait camera for iPhone (iOS 17+). The current camera foundation includes tap-to-focus and exposure, a self-timer, a thirds grid, film previews, and capture with the selected look. Tap the last shot to share or save it before taking another; only the latest photo stays in memory.
+Native portrait camera for iPhone (iOS 17+). Tap **AI 构图** to analyze the wide frame, then the camera ramps to the suggested crop and shows a framing tip. With an empty API key, analysis stays offline and never uploads a photo. Tap-to-focus, a self-timer, a thirds grid, film previews, and capture with the selected look remain available. Tap the last shot to share or save it before taking another; only the latest photo stays in memory.
 
 ## Build and test
 
@@ -30,4 +30,5 @@ xcodebuild test -project LuminaCam.xcodeproj -scheme LuminaCam \
 - Natural, Kodak Gold, Fuji Classic and CCD Cool use built-in RGB cubes. To override a look, add `natural.cube`, `kodak_gold.cube`, `fuji_classic.cube` or `ccd_cool.cube` under `LuminaCam/Resources/` and regenerate. Use a unit input domain, a 3D size of 2–128 and red-fastest RGB rows.
 - Pinch the viewfinder for continuous zoom within the supported 0.5–5× range, or tap a zoom stop. Film thumbnails sample the current ungraded view up to four times per second. Collapsing the strip suspends thumbnail rendering.
 - Press the shutter again to cancel a timer. Leaving the active app also cancels a pending countdown.
-- The simulator scene uses a [coastal village photograph](https://images.unsplash.com/photo-1516483638261-f4dbaf036963) cropped under the [Unsplash License](https://unsplash.com/license). No network connection is required.
+- Settings stores the OpenAI-compatible HTTPS base URL, API key and model in `UserDefaults`. The default endpoint is Gemini's compatible path with `gemini-helium`. Helium requests ask for minimal thinking so a scan stays short. An empty key, or **强制离线模拟**, uses a fixed sample after 400 ms. Online analysis sends one JPEG with a long edge of 768 px and quality 0.72. Canceling composition restores the previous zoom and film look.
+- The simulator scene uses a [coastal village photograph](https://images.unsplash.com/photo-1516483638261-f4dbaf036963) cropped under the [Unsplash License](https://unsplash.com/license). No network connection is required for the bundled scene or offline composition.

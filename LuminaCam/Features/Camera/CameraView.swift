@@ -10,7 +10,6 @@ struct CameraView: View {
     @State private var focus: CGPoint?
     @GestureState private var pinching = false
     @State private var pinchStart: Double?
-    @AppStorage("showGrid") private var grid = true
 
     var body: some View {
         GeometryReader { proxy in
@@ -26,7 +25,7 @@ struct CameraView: View {
                 Spacer(minLength: 6)
                 if filters {
                     FilmStrip(model: model, compact: compact)
-                        .disabled(model.phase == .capturing)
+                        .disabled(model.phase == .capturing || model.scanning)
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
                 } else {
                     Text(model.preset.title)
@@ -46,10 +45,15 @@ struct CameraView: View {
         .onAppear { resume() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { resume() }
-            if phase == .inactive { model.cancelCountdown() }
+            if phase == .inactive {
+                model.cancelCountdown()
+                if model.scanning { model.resetComposition() }
+            }
             if phase == .background { model.stop() }
         }
-        .sheet(isPresented: $settings, onDismiss: resume) { preferences }
+        .sheet(isPresented: $settings, onDismiss: resume) {
+            SettingsSheet(settings: model.settings, delay: $model.delay, preset: model.preset)
+        }
         .sheet(isPresented: $reviewing, onDismiss: resume) {
             if let photo = model.lastPhoto {
                 NavigationStack {
@@ -68,7 +72,7 @@ struct CameraView: View {
                 }
             }
         }
-        .alert("拍摄失败", isPresented: Binding(get: { model.message != nil },
+        .alert("LuminaCam", isPresented: Binding(get: { model.message != nil },
                                              set: { if !$0 { model.message = nil } })) {
             Button("好", role: .cancel) {}
         } message: { Text(model.message ?? "") }
@@ -98,9 +102,9 @@ struct CameraView: View {
             }
             .accessibilityLabel("定时拍摄，\(model.delay) 秒")
             Spacer()
-            Button { grid.toggle() } label: {
+            Button { model.settings.grid.toggle() } label: {
                 Image(systemName: "grid")
-                    .foregroundStyle(grid ? Color.filmYellow : .white)
+                    .foregroundStyle(model.settings.grid ? Color.filmYellow : .white)
                     .frame(width: 44, height: 44)
             }
             .accessibilityLabel("九宫格")
@@ -108,6 +112,7 @@ struct CameraView: View {
                 settings = true
             } label: { Image(systemName: "gearshape").frame(width: 44, height: 44) }
                 .accessibilityLabel("设置")
+                .disabled(model.scanning)
         }
         .padding(.horizontal, 9)
         .font(.system(size: 21, weight: .medium))
@@ -127,7 +132,7 @@ struct CameraView: View {
                 Color.black
                 LiveFilterRenderer(image: model.preview, preset: model.preset)
                     .allowsHitTesting(false)
-                if grid {
+                if model.settings.grid {
                     Canvas { context, size in
                         var path = Path()
                         for index in 1...2 {
@@ -191,6 +196,8 @@ struct CameraView: View {
                     Color.white.opacity(0.3)
                 } else if model.preview == nil {
                     ProgressView().tint(.white)
+                } else {
+                    CompositionOverlay(model: model)
                 }
             }
             .overlay(alignment: .bottom) {
@@ -253,7 +260,7 @@ struct CameraView: View {
                 .clipShape(.rect(cornerRadius: 13))
             }
             .accessibilityLabel("最近拍摄")
-            .disabled(model.lastPhoto == nil || model.phase == .capturing)
+            .disabled(model.lastPhoto == nil || model.phase == .capturing || model.scanning)
             Spacer()
             Button { model.shoot() } label: {
                 Circle().fill(.white).padding(6)
@@ -277,26 +284,4 @@ struct CameraView: View {
         .padding(.horizontal, 36)
     }
 
-    private var preferences: some View {
-        NavigationStack {
-            Form {
-                Toggle("九宫格", isOn: $grid)
-                Picker("定时拍摄", selection: $model.delay) {
-                    Text("关闭").tag(0)
-                    Text("3 秒").tag(3)
-                    Text("10 秒").tag(10)
-                }
-                Section {
-                    LabeledContent("画幅", value: "3:4")
-                    LabeledContent("胶片", value: model.preset.title)
-                } footer: {
-                    Text("点按取景画面对焦和测光，双指捏合调整焦距。倒计时中再次按下快门可取消拍摄。最近一张照片仅暂存在内存中，请在下次拍摄前从左下角打开并分享或保存。")
-                }
-            }
-            .navigationTitle("设置").navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("完成") { settings = false } }
-        }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-    }
 }

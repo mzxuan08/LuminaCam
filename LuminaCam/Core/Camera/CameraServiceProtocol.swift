@@ -21,6 +21,7 @@ protocol CameraServiceProtocol: AnyObject {
 struct WideFrame: Sendable {
     let image: CIImage
     let horizontalFOV: Double  // Degrees across the cropped portrait image.
+    let verticalFOV: Double
     let zoom: Double           // Display zoom, not AVCaptureDevice.videoZoomFactor.
     let timestamp: TimeInterval  // Host uptime, like CMDeviceMotion.timestamp.
 }
