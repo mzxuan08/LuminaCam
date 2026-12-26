@@ -48,11 +48,33 @@ final class ZoomMapperTests: XCTestCase {
         XCTAssertEqual(full, 73.739795, accuracy: 0.00001)
         let zoom = ZoomMapper.portraitFOV(landscapeFOV: 90, deviceFactor: 2, shortToLongRatio: 9.0 / 16)
         XCTAssertEqual(tan(zoom * .pi / 360), 9.0 / 32, accuracy: 1e-10)
+        let square = ZoomMapper.portraitFOV(landscapeFOV: 90, deviceFactor: 1, shortToLongRatio: 0.75, aspect: 1)
+        XCTAssertEqual(square, full)
     }
 
     func testPortraitCropResetsNonzeroOrigin() {
         let input = CIImage(color: .white).cropped(to: CGRect(x: -5, y: 19, width: 121, height: 147))
         XCTAssertEqual(input.cameraPortraitCrop().extent, CGRect(x: 0, y: 0, width: 108, height: 144))
+        XCTAssertEqual(input.cameraPortraitCrop(.square).extent, CGRect(x: 0, y: 0, width: 121, height: 121))
+        let fourFive = input.cameraPortraitCrop(.fourFive).extent
+        XCTAssertEqual(fourFive.width * 5, fourFive.height * 4)
+    }
+
+    func testFocusPointUndoesCenteredCropAndPortraitRotation() {
+        let landscape = CGSize(width: 1920, height: 1080)
+        let center = FrameAspect.sensorFocusPoint(preview: CGPoint(x: 0.5, y: 0.5),
+                                                  landscapeSize: landscape, aspect: .threeFour)
+        XCTAssertEqual(center.x, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(center.y, 0.5, accuracy: 1e-9)
+        let top = FrameAspect.sensorFocusPoint(preview: CGPoint(x: 0.5, y: 0),
+                                               landscapeSize: landscape, aspect: .threeFour)
+        XCTAssertEqual(top.x, 0.125, accuracy: 1e-6)
+        XCTAssertEqual(top.y, 0.5, accuracy: 1e-6)
+        let squareTop = FrameAspect.sensorFocusPoint(preview: CGPoint(x: 0.5, y: 0),
+                                                     landscapeSize: CGSize(width: 4000, height: 3000),
+                                                     aspect: .square)
+        XCTAssertGreaterThan(squareTop.x, 0.1)
+        XCTAssertEqual(squareTop.y, 0.5, accuracy: 1e-6)
     }
 
     #if targetEnvironment(simulator)

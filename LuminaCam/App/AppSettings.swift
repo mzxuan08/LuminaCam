@@ -11,6 +11,7 @@ final class AppSettings {
     var applyRecommendations: Bool { didSet { defaults.set(applyRecommendations, forKey: "applyRecommendations") } }
     var autoShutter: Bool { didSet { defaults.set(autoShutter, forKey: "autoShutter") } }
     var grid: Bool { didSet { defaults.set(grid, forKey: "showGrid") } }
+    var aspect: FrameAspect { didSet { defaults.set(aspect.rawValue, forKey: "frameAspect") } }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -21,6 +22,7 @@ final class AppSettings {
         applyRecommendations = defaults.object(forKey: "applyRecommendations") as? Bool ?? true
         autoShutter = defaults.bool(forKey: "autoShutter")
         grid = defaults.object(forKey: "showGrid") as? Bool ?? true
+        aspect = FrameAspect(rawValue: defaults.string(forKey: "frameAspect") ?? "") ?? .threeFour
     }
 
     var client: VLMCompositionClient {

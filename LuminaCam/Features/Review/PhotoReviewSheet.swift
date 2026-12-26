@@ -14,23 +14,25 @@ struct PhotoReviewSheet: View {
         NavigationStack {
             VStack(spacing: 16) {
                 GeometryReader { proxy in
-                    let width = proxy.size.width
+                    let fitted = fittedSize(in: proxy.size)
                     ZStack(alignment: .leading) {
                         Image(uiImage: processed).resizable().scaledToFit()
                         Image(uiImage: original).resizable().scaledToFit()
                             .mask(alignment: .leading) {
-                                Rectangle().frame(width: width * split)
+                                Rectangle().frame(width: fitted.width * split)
                             }
                         Rectangle()
                             .fill(.white)
-                            .frame(width: 2)
-                            .offset(x: width * split - 1)
+                            .frame(width: 2, height: fitted.height)
+                            .offset(x: fitted.width * split - 1)
                     }
+                    .frame(width: fitted.width, height: fitted.height)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
                     .gesture(
                         DragGesture(minimumDistance: 0).onChanged { value in
-                            split = min(1, max(0, value.location.x / max(width, 1)))
+                            let originX = (proxy.size.width - fitted.width) / 2
+                            split = min(1, max(0, (value.location.x - originX) / max(fitted.width, 1)))
                         }
                     )
                     .accessibilityLabel("前后对比")
@@ -69,6 +71,13 @@ struct PhotoReviewSheet: View {
                 Button("好", role: .cancel) {}
             } message: { Text(saveError ?? "") }
         }
+    }
+
+    private func fittedSize(in bounds: CGSize) -> CGSize {
+        let image = processed.size
+        guard image.width > 0, image.height > 0, bounds.width > 0, bounds.height > 0 else { return bounds }
+        let scale = min(bounds.width / image.width, bounds.height / image.height)
+        return CGSize(width: image.width * scale, height: image.height * scale)
     }
 
     private func save() async {
