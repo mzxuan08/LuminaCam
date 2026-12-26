@@ -143,6 +143,9 @@ struct CameraView: View {
                 Color.black
                 LiveFilterRenderer(image: model.preview, preset: model.preset)
                     .allowsHitTesting(false)
+                if let crop = model.finderCrop {
+                    CropGuideOverlay(crop: crop, aligned: model.aligned)
+                }
                 if model.suggestion != nil {
                     ARAlignmentOverlay(model: model)
                 }

@@ -43,7 +43,7 @@ enum FramingMath {
         let box = crop.intersection(frame)
         guard !box.isEmpty else { return frame }
 
-        // The source is already 3:4, so equal normalized sides give a 3:4 pixel crop.
+        // The source is already cropped to the viewfinder, so equal normalized sides keep that aspect.
         // Expand the shorter side, shrinking only if needed to preserve the center.
         let x = box.midX
         let y = box.midY
@@ -52,6 +52,23 @@ enum FramingMath {
         return CGRect(x: min(1 - side, max(0, x - side / 2)),
                       y: min(1 - side, max(0, y - side / 2)),
                       width: side, height: side)
+    }
+
+    /// Map a crop measured on the wide frame into the finder at the current zoom.
+    /// Both frames are centered crops of the same image, so the visible span is sourceZoom / currentZoom.
+    static func finderCrop(_ crop: CGRect, sourceZoom: Double, currentZoom: Double) -> CGRect? {
+        guard sourceZoom.isFinite, currentZoom.isFinite, sourceZoom > 0, currentZoom > 0,
+              crop.origin.x.isFinite, crop.origin.y.isFinite,
+              crop.width.isFinite, crop.height.isFinite,
+              crop.width > 0, crop.height > 0 else { return nil }
+        let visible = sourceZoom / currentZoom
+        let origin = (1 - visible) / 2
+        let mapped = CGRect(x: (crop.minX - origin) / visible,
+                            y: (crop.minY - origin) / visible,
+                            width: crop.width / visible,
+                            height: crop.height / visible)
+        let clipped = mapped.intersection(frame)
+        return clipped.isNull || clipped.isEmpty ? nil : clipped
     }
 
     /// Narrow the source-frame FOV after a digital or optical zoom change.

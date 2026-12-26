@@ -98,6 +98,7 @@ final class CameraInteractionTests: XCTestCase {
         XCTAssertEqual(model.photographer, .nick)
         XCTAssertEqual(try XCTUnwrap(model.suggestion).target.zoom, 0.5 / 0.6, accuracy: 1e-9)
         XCTAssertTrue(try XCTUnwrap(model.suggestion).offline)
+        XCTAssertNotNil(model.finderCrop)
         model.resetComposition()
         try await waitForCamera(model)
         XCTAssertEqual(model.zoom, 2)

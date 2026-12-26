@@ -1,5 +1,30 @@
 import SwiftUI
 
+struct CropGuideOverlay: View {
+    let crop: CGRect
+    let aligned: Bool
+
+    var body: some View {
+        GeometryReader { proxy in
+            let rect = CGRect(x: crop.minX * proxy.size.width,
+                              y: crop.minY * proxy.size.height,
+                              width: crop.width * proxy.size.width,
+                              height: crop.height * proxy.size.height)
+            Path { path in
+                path.addRect(CGRect(origin: .zero, size: proxy.size))
+                path.addRect(rect)
+            }
+            .fill(Color.black.opacity(0.28), style: FillStyle(eoFill: true))
+            RoundedRectangle(cornerRadius: 3)
+                .stroke(aligned ? Color.green : Color.filmYellow, lineWidth: 2)
+                .frame(width: max(rect.width, 0), height: max(rect.height, 0))
+                .position(x: rect.midX, y: rect.midY)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 struct ARAlignmentOverlay: View {
     let model: CameraViewModel
 
