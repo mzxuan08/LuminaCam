@@ -41,16 +41,20 @@ struct FilmStrip: View {
             // At most one render in flight. The simulator reuses its image
             // between zoom changes; don't regrade the same frame every tick.
             weak var previous: CIImage?
+            var previousPhotographer: Photographer?
             while !Task.isCancelled {
                 if let frame = model.preview {
-                    if previous !== frame {
-                        let next = await LUTLoader.thumbnails(frame)
+                    if previous !== frame || previousPhotographer != model.photographer {
+                        let photographer = model.photographer
+                        let next = await LUTLoader.thumbnails(frame, photographer: photographer)
                         guard !Task.isCancelled else { return }
                         previous = frame
+                        previousPhotographer = photographer
                         samples = next
                     }
                 } else if !samples.isEmpty {
                     previous = nil
+                    previousPhotographer = nil
                     samples = [:]
                 }
                 try? await Task.sleep(for: .milliseconds(250))

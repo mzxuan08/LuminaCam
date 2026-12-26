@@ -84,7 +84,7 @@ enum LUTLoader {
 
     /// Sample the center of the ungraded view once, before running the four
     /// cubes. The resulting thumbnails never retain a camera pixel buffer.
-    static func thumbnails(_ source: CIImage) async -> [FilmPreset: UIImage] {
+    static func thumbnails(_ source: CIImage, photographer: Photographer = .off) async -> [FilmPreset: UIImage] {
         let bounds = source.extent
         guard !bounds.isInfinite, !bounds.isEmpty else { return [:] }
         let target = CGRect(x: 0, y: 0, width: 192, height: 112)
@@ -96,20 +96,27 @@ enum LUTLoader {
                                                        format: .RGBA8, colorSpace: colorSpace,
                                                        deferred: false) else { return [:] }
         let small = CIImage(cgImage: sample)
+        let mask = photographer == .romy
+            ? PostProcessPipeline.personMask(for: small, bounds: small.extent, quality: .fast)
+            : nil
         var images: [FilmPreset: UIImage] = [:]
         for preset in FilmPreset.allCases {
             guard !Task.isCancelled else { return [:] }
-            images[preset] = render(small, preset: preset)
+            images[preset] = rasterize(PostProcessPipeline.applyPreview(to: small, photographer: photographer,
+                                                                        preset: preset, mask: mask))
         }
         return images
     }
 
     /// Render eagerly on the caller's background queue for thumbnails and full-size captures.
     static func render(_ image: CIImage, preset: FilmPreset) -> UIImage? {
+        rasterize(apply(to: image, preset: preset))
+    }
+
+    static func rasterize(_ image: CIImage) -> UIImage? {
         let bounds = image.extent
         guard !bounds.isInfinite, !bounds.isEmpty else { return nil }
-        let frame = apply(to: image, preset: preset)
-        guard let bitmap = stillContext.createCGImage(frame, from: bounds, format: .RGBA8,
+        guard let bitmap = stillContext.createCGImage(image, from: bounds, format: .RGBA8,
                                                       colorSpace: colorSpace, deferred: false) else {
             return nil
         }
