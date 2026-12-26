@@ -1,6 +1,6 @@
 # LuminaCam
 
-Native portrait camera for iPhone (iOS 17+). Tap **AI 构图** to analyze the wide frame, then the camera ramps to the suggested crop and shows a framing tip. With an empty API key, analysis stays offline and never uploads a photo. Tap-to-focus, a self-timer, a thirds grid, film previews, and capture with the selected look remain available. Tap the last shot to share or save it before taking another; only the latest photo stays in memory.
+Native portrait camera for iPhone (iOS 17+). Tap **AI 构图** to analyze the wide frame, then the camera ramps to the suggested crop, shows a framing tip, and tracks dual alignment rings from device motion. After the rings lock, capture finishes on device with Romy or Nick and opens a before/after review. With an empty API key, analysis stays offline and never uploads a photo. Tap-to-focus, a self-timer, a thirds grid, and film previews remain available. Only the latest photo stays in memory.
 
 ## Build and test
 

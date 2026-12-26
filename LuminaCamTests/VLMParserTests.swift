@@ -54,6 +54,18 @@ final class VLMParserTests: XCTestCase {
             "choices": [["message": ["content": valid]]]
         ])
         XCTAssertEqual(try VLMCompositionClient.parseResponse(data, statusCode: 200).scene, "portrait_outdoor")
+        let parts = try JSONSerialization.data(withJSONObject: [
+            "choices": [["message": ["content": [
+                ["type": "text", "text": String(valid.prefix(20))],
+                ["type": "text", "text": String(valid.dropFirst(20))]
+            ]]]]
+        ])
+        XCTAssertEqual(try VLMCompositionClient.parseResponse(parts, statusCode: 200).photographer, .romy)
+        XCTAssertThrowsError(try VLMCompositionClient.parseResponse(
+            Data(#"{"choices":[{"message":{"content":null}}]}"#.utf8), statusCode: 200
+        )) {
+            XCTAssertEqual($0 as? VLMError, .invalidResponse)
+        }
         XCTAssertThrowsError(try VLMCompositionClient.parseResponse(Data(#"{"error":"secret"}"#.utf8), statusCode: 401)) {
             XCTAssertEqual($0 as? VLMError, .service(401))
             XCTAssertFalse($0.localizedDescription.contains("secret"))

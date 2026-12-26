@@ -10,13 +10,16 @@ struct CameraView: View {
     @State private var focus: CGPoint?
     @GestureState private var pinching = false
     @State private var pinchStart: Double?
+    #if targetEnvironment(simulator)
+    @State private var poseHUDExpanded = false
+    #endif
 
     var body: some View {
         GeometryReader { proxy in
             let compact = proxy.size.height - proxy.size.width * 4 / 3 < 245
             let size: CGFloat = compact ? 68 : 80
             #if targetEnvironment(simulator)
-            let chrome: CGFloat = compact ? 286 : 329
+            let chrome: CGFloat = (compact ? 286 : 329) + (poseHUDExpanded ? 132 : 0)
             #else
             let chrome: CGFloat = compact ? 242 : 285
             #endif
@@ -27,7 +30,7 @@ struct CameraView: View {
                     .frame(width: width, height: width * 4 / 3)
                     .clipShape(.rect(cornerRadius: 18))
                 #if targetEnvironment(simulator)
-                MockMotionHUD(model: model)
+                MockMotionHUD(model: model, expanded: $poseHUDExpanded)
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
                 #endif

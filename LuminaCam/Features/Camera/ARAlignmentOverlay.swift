@@ -54,7 +54,7 @@ struct ARAlignmentOverlay: View {
 #if targetEnvironment(simulator)
 struct MockMotionHUD: View {
     @Bindable var model: CameraViewModel
-    @State private var expanded = false
+    @Binding var expanded: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
