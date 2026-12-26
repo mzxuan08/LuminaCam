@@ -72,7 +72,7 @@ struct CameraView: View {
     }
 
     private func resume() {
-        if scenePhase == .active, !settings, !reviewing { model.start() }
+        if scenePhase == .active, !reviewing { model.start() }
     }
 
     private var toolbar: some View {
@@ -103,7 +103,6 @@ struct CameraView: View {
             .accessibilityLabel("九宫格")
             Button {
                 settings = true
-                model.stop()
             } label: { Image(systemName: "gearshape").frame(width: 44, height: 44) }
                 .accessibilityLabel("设置")
         }

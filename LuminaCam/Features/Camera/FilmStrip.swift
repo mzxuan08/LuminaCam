@@ -38,11 +38,9 @@ struct FilmStrip: View {
         .padding(.horizontal, 16)
         .sensoryFeedback(.selection, trigger: selected)
         .task {
-            guard samples.isEmpty, let url = Bundle.main.url(forResource: "Sample", withExtension: "jpg") else { return }
+            guard samples.isEmpty, let url = Bundle.main.url(forResource: "FilmPreview", withExtension: "jpg") else { return }
             samples = await Task.detached {
-                guard let scene = CIImage(contentsOf: url) else { return [FilmPreset: UIImage]() }
-                let scale = 240 / scene.extent.width
-                let small = scene.transformed(by: .init(scaleX: scale, y: scale))
+                guard let small = CIImage(contentsOf: url) else { return [FilmPreset: UIImage]() }
                 return FilmPreset.allCases.reduce(into: [:]) { result, preset in
                     result[preset] = LUTLoader.render(small, preset: preset)
                 }

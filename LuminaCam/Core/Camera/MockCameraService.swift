@@ -12,6 +12,7 @@ final class MockCameraService: CameraServiceProtocol {
 
     private var timer: DispatchSourceTimer?
     private var sample: CIImage?
+    private var cachedFrame: CIImage?
     private var zoom = 1.0
 
     func start() async throws {
@@ -23,6 +24,7 @@ final class MockCameraService: CameraServiceProtocol {
             throw CameraServiceError.sample
         }
         sample = image.cameraPortraitCrop()
+        refreshFrame()
         let timer = DispatchSource.makeTimerSource(queue: .main)
         let interval = DispatchTimeInterval.nanoseconds(1_000_000_000 / 30)
         timer.schedule(deadline: .now() + interval, repeating: interval)
@@ -35,6 +37,7 @@ final class MockCameraService: CameraServiceProtocol {
     func stop() {
         timer?.cancel()
         timer = nil
+        cachedFrame = nil
         sample = nil
     }
 
@@ -45,6 +48,7 @@ final class MockCameraService: CameraServiceProtocol {
         guard sample != nil else { throw CameraServiceError.notRunning }
         guard zoom.isFinite else { throw CameraServiceError.zoom }
         self.zoom = mapper.clamped(zoom)
+        refreshFrame()
         publishPreview()
     }
 
@@ -57,25 +61,30 @@ final class MockCameraService: CameraServiceProtocol {
 
     func capture(flash: Bool) async throws -> CIImage {
         try Task.checkCancellation()
-        guard let sample else { throw CameraServiceError.notRunning }
-        let image = frame(sample, at: zoom)
+        guard let image = cachedFrame else { throw CameraServiceError.notRunning }
         return flash ? image.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: 0.65]) : image
     }
 
     private func publishPreview() {
-        if let sample { onFrame?(frame(sample, at: zoom)) }
+        if let cachedFrame { onFrame?(cachedFrame) }
     }
 
-    private func frame(_ sample: CIImage, at zoom: Double) -> CIImage {
+    // Keep emitting at the camera cadence without rebuilding an identical
+    // Core Image graph or forcing a new GPU submission on every tick.
+    private func refreshFrame() {
+        guard let sample else { return }
         // Sample.jpg is the full 0.5× frame. At 1× each dimension halves
         // around the same center, then scales back to the output resolution.
         let scale = mapper.deviceFactor(for: zoom)
-        guard scale != 1 else { return sample }
+        guard scale != 1 else {
+            cachedFrame = sample
+            return
+        }
         let bounds = sample.extent
         let transform = CGAffineTransform(a: scale, b: 0, c: 0, d: scale,
                                           tx: (1 - scale) * bounds.midX,
                                           ty: (1 - scale) * bounds.midY)
-        return sample.transformed(by: transform).cropped(to: bounds)
+        cachedFrame = sample.transformed(by: transform).cropped(to: bounds)
     }
 }
 #endif
