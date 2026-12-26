@@ -16,9 +16,9 @@ struct CameraView: View {
             let compact = proxy.size.height - proxy.size.width * 4 / 3 < 245
             let size: CGFloat = compact ? 68 : 80
             #if targetEnvironment(simulator)
-            let chrome: CGFloat = compact ? 246 : 289
+            let chrome: CGFloat = compact ? 286 : 329
             #else
-            let chrome: CGFloat = compact ? 202 : 245
+            let chrome: CGFloat = compact ? 242 : 285
             #endif
             let width = max(0, min(proxy.size.width, (proxy.size.height - chrome) * 0.75))
             VStack(spacing: 0) {
@@ -33,11 +33,14 @@ struct CameraView: View {
                 #endif
                 Spacer(minLength: 6)
                 if filters {
-                    FilmStrip(model: model, compact: compact)
-                        .disabled(model.phase == .capturing || model.scanning)
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    VStack(spacing: 8) {
+                        PhotographerPickerBar(model: model)
+                        FilmStrip(model: model, compact: compact)
+                    }
+                    .disabled(model.phase == .capturing || model.scanning)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
                 } else {
-                    Text(model.preset.title)
+                    Text("\(model.photographer == .off ? model.preset.title : model.photographer.rawValue.capitalized) · \(model.preset.title)")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(Color.filmYellow)
                         .frame(height: compact ? 52 : 72)
@@ -65,20 +68,13 @@ struct CameraView: View {
         }
         .sheet(isPresented: $reviewing, onDismiss: resume) {
             if let photo = model.lastPhoto {
-                NavigationStack {
-                    Image(uiImage: photo).resizable().scaledToFit()
-                        .navigationTitle("最近拍摄")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("关闭") { reviewing = false }
-                            }
-                            ToolbarItem(placement: .confirmationAction) {
-                                let image = Image(uiImage: photo)
-                                ShareLink(item: image, preview: SharePreview("LuminaCam", image: image))
-                            }
-                        }
-                }
+                PhotoReviewSheet(original: model.lastOriginal ?? photo, processed: photo)
+            }
+        }
+        .onChange(of: model.lastPhoto) { _, photo in
+            if photo != nil, scenePhase == .active {
+                reviewing = true
+                model.stop()
             }
         }
         .alert("LuminaCam", isPresented: Binding(get: { model.message != nil },

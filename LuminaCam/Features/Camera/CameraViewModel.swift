@@ -35,11 +35,12 @@ final class CameraViewModel {
     @ObservationIgnored private var didHapticAlign = false
     @ObservationIgnored private var didAutoShutter = false
     private(set) var suggestion: Suggestion?
-    private(set) var photographer: Photographer = .off
+    var photographer: Photographer = .off
     var scanning: Bool { phase == .analyzing || phase == .reframing }
     private(set) var phase: Phase = .stopped
     private(set) var preview: CIImage?
     private(set) var lastPhoto: UIImage?
+    private(set) var lastOriginal: UIImage?
     private(set) var zoom: Double
     private(set) var stops: [Double] = []
     private(set) var hasFlash = false
@@ -344,12 +345,13 @@ final class CameraViewModel {
                 let source = try await service.capture(flash: flash)
                 try Task.checkCancellation()
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                let photo = await Task.detached(priority: .userInitiated) { [preset] in
-                    LUTLoader.render(source, preset: preset)
+                let pair = await Task.detached(priority: .userInitiated) { [preset, photographer] in
+                    PostProcessPipeline.process(source, photographer: photographer, preset: preset)
                 }.value
                 try Task.checkCancellation()
-                guard let photo else { throw CameraServiceError.capture }
-                lastPhoto = photo
+                guard let pair else { throw CameraServiceError.capture }
+                lastOriginal = pair.original
+                lastPhoto = pair.processed
                 suggestion = nil
                 previous = nil
                 clearAlignment()

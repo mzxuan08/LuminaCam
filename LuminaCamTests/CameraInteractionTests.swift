@@ -60,6 +60,22 @@ final class CameraInteractionTests: XCTestCase {
     }
 
     @MainActor
+    func testCaptureKeepsOriginalAndAppliesSelectedPhotographer() async throws {
+        let model = CameraViewModel()
+        model.photographer = .nick
+        model.preset = .natural
+        model.start()
+        defer { model.stop() }
+        try await waitForCamera(model)
+        model.shoot()
+        try await waitUntil { model.lastPhoto != nil }
+        XCTAssertNotNil(model.lastOriginal)
+        XCTAssertEqual(model.lastPhoto?.size, model.lastOriginal?.size)
+        XCTAssertNotEqual(model.lastPhoto?.pngData(), model.lastOriginal?.pngData())
+        XCTAssertEqual(model.phase, .ready)
+    }
+
+    @MainActor
     func testOfflineCompositionReframesAppliesLookAndRestoresOnCancel() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
