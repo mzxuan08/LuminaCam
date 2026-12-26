@@ -105,6 +105,22 @@ final class FramingMathTests: XCTestCase {
         XCTAssertEqual(filter.update(.zero), .zero)
     }
 
+    func testFinderCropMapsTheWideFrameIntoTheCurrentZoom() throws {
+        let crop = CGRect(x: 0.2, y: 0.2, width: 0.6, height: 0.6)
+        let same = try XCTUnwrap(FramingMath.finderCrop(crop, sourceZoom: 0.5, currentZoom: 0.5))
+        XCTAssertEqual(same.minX, crop.minX, accuracy: 1e-9)
+        XCTAssertEqual(same.minY, crop.minY, accuracy: 1e-9)
+        XCTAssertEqual(same.width, crop.width, accuracy: 1e-9)
+        XCTAssertEqual(same.height, crop.height, accuracy: 1e-9)
+        let zoomed = try XCTUnwrap(FramingMath.finderCrop(crop, sourceZoom: 0.5, currentZoom: 0.5 / 0.6))
+        XCTAssertEqual(zoomed.minX, 0, accuracy: 1e-9)
+        XCTAssertEqual(zoomed.minY, 0, accuracy: 1e-9)
+        XCTAssertEqual(zoomed.width, 1, accuracy: 1e-9)
+        XCTAssertEqual(zoomed.height, 1, accuracy: 1e-9)
+        XCTAssertNil(FramingMath.finderCrop(crop, sourceZoom: 0, currentZoom: 1))
+        XCTAssertNil(FramingMath.finderCrop(.zero, sourceZoom: 0.5, currentZoom: 1))
+    }
+
     func testZoomNarrowsFOVAndMapsErrorOntoTheFinder() {
         XCTAssertEqual(FramingMath.fov(source: 54, sourceZoom: 1, currentZoom: 2), 28.58557257, accuracy: 1e-7)
         let size = CGSize(width: 300, height: 400)

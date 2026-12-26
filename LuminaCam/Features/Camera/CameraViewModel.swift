@@ -12,6 +12,12 @@ final class CameraViewModel {
         let target: FramingTarget
         let offline: Bool
         let applied: Bool
+        let sourceZoom: Double
+    }
+
+    var finderCrop: CGRect? {
+        guard let suggestion else { return nil }
+        return FramingMath.finderCrop(suggestion.target.crop, sourceZoom: suggestion.sourceZoom, currentZoom: zoom)
     }
 
     private struct PreviousFrame {
@@ -215,7 +221,8 @@ final class CameraViewModel {
                 sourceFOV = (frame.horizontalFOV, frame.verticalFOV, frame.zoom)
                 beginAlignment(target)
                 suggestion = Suggestion(composition: result, target: target,
-                                        offline: client.isOffline, applied: apply)
+                                        offline: client.isOffline, applied: apply,
+                                        sourceZoom: frame.zoom)
                 phase = .ready
             } catch {
                 guard !Task.isCancelled else { return }
