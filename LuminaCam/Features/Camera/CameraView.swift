@@ -141,7 +141,7 @@ struct CameraView: View {
         GeometryReader { proxy in
             ZStack {
                 Color.black
-                LiveFilterRenderer(image: model.preview, preset: model.preset)
+                LiveFilterRenderer(image: model.preview, preset: model.preset, photographer: model.photographer)
                     .allowsHitTesting(false)
                 if let crop = model.finderCrop {
                     CropGuideOverlay(crop: crop, aligned: model.aligned)
