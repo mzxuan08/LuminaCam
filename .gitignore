@@ -1,0 +1,6 @@
+*.xcodeproj/
+LuminaCam/Resources/Info.plist
+build/
+DerivedData/
+*.xcuserstate
+.DS_Store
