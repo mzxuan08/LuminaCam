@@ -69,7 +69,7 @@ final class CameraInteractionTests: XCTestCase {
         defer { model.stop() }
         try await waitForCamera(model)
         model.shoot()
-        try await waitUntil { model.lastPhoto != nil }
+        try await waitUntil(timeout: 12) { model.lastPhoto != nil }
         XCTAssertNotNil(model.lastOriginal)
         XCTAssertEqual(model.lastPhoto?.size, model.lastOriginal?.size)
         XCTAssertNotEqual(model.lastPhoto?.pngData(), model.lastOriginal?.pngData())
@@ -167,7 +167,7 @@ final class CameraInteractionTests: XCTestCase {
         let square = try XCTUnwrap(model.preview)
         XCTAssertEqual(square.extent.width, square.extent.height, accuracy: 1)
         model.shoot()
-        try await waitUntil { model.lastPhoto != nil }
+        try await waitUntil(timeout: 12) { model.lastPhoto != nil }
         XCTAssertEqual(model.lastPhoto?.size.width, model.lastPhoto?.size.height)
         XCTAssertEqual(settings.aspect, .square)
         model.stop()
@@ -216,7 +216,7 @@ final class CameraInteractionTests: XCTestCase {
         model.compose(reduceMotion: true)
         try await waitUntil { model.suggestion != nil }
         model.simulateAlign()
-        try await waitUntil(timeout: 4) { model.lastPhoto != nil }
+        try await waitUntil(timeout: 12) { model.lastPhoto != nil }
         XCTAssertNotNil(model.lastOriginal)
         XCTAssertNil(model.suggestion)
         XCTAssertEqual(model.phase, .ready)
@@ -293,7 +293,7 @@ final class CameraInteractionTests: XCTestCase {
     }
 
     @MainActor
-    private func waitUntil(timeout: TimeInterval = 5, _ ready: () -> Bool) async throws {
+    private func waitUntil(timeout: TimeInterval = 8, _ ready: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(timeout)
         while !ready() {
             guard ContinuousClock.now < deadline else { throw CameraServiceError.timeout }

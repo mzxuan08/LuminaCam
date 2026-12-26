@@ -31,8 +31,7 @@ jobs:
           xcodebuild test \
             -project LuminaCam.xcodeproj \
             -scheme LuminaCam \
-            -destination "platform=iOS Simulator,name=${{ steps.simulator.outputs.name }}" \
-            -quiet
+            -destination "platform=iOS Simulator,name=${{ steps.simulator.outputs.name }},OS=latest"
       - name: Build unsigned IPA
         run: ./scripts/build_unsigned_ipa.sh
       - name: Report IPA size
