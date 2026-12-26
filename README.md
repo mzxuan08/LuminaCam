@@ -1,0 +1,33 @@
+# LuminaCam
+
+Native portrait camera for iPhone (iOS 17+). The current camera foundation includes tap-to-focus and exposure, a self-timer, a thirds grid, film previews, and capture with the selected look. Tap the last shot to share or save it before taking another; only the latest photo stays in memory.
+
+## Build and test
+
+Use Xcode 15+ (Swift 5.9+) and XcodeGen. No external Swift packages are required.
+
+```sh
+command -v xcodegen >/dev/null || brew install xcodegen
+xcodegen generate
+open LuminaCam.xcodeproj
+```
+
+Edit `project.yml` instead of the generated project or Info.plist. Regenerate after adding files. Select the LuminaCam scheme and run on an iPhone simulator. For command-line tests, substitute an available iPhone name from `xcrun simctl list devices available`:
+
+```sh
+xcodebuild test -project LuminaCam.xcodeproj -scheme LuminaCam \
+  -destination 'platform=iOS Simulator,name=iPhone 27.2'
+./scripts/build_unsigned_ipa.sh
+```
+
+`build/LuminaCam-unsigned.ipa` is an **unsigned** Release build for physical devices. It requires signing before installation. To run directly from Xcode, choose your development team and an available bundle ID.
+
+## Camera and color
+
+- The simulator starts on the full 0.5× sample and emits frames at 30 Hz. Zoom crops around the image center and mock flash lifts capture exposure. Tap focus shows the reticle; only a physical device can change optical focus.
+- On iPhone, the rear camera starts at 1×. Available 0.5/1/2/5× steps depend on the device. The first virtual switch-over factor maps to 1×. Intermediate stops can use digital zoom, and AVFoundation selects the lens based on hardware and scene conditions.
+- Both sources use the same 60 Hz Metal view, rendering on new input or look changes. A Core Image bitmap fallback handles systems without a Metal device. The display target is not a guarantee of camera frame rate.
+- Natural, Kodak Gold, Fuji Classic and CCD Cool use built-in RGB cubes. To override a look, add `natural.cube`, `kodak_gold.cube`, `fuji_classic.cube` or `ccd_cool.cube` under `LuminaCam/Resources/` and regenerate. Use a unit input domain, a 3D size of 2–128 and red-fastest RGB rows.
+- Pinch the viewfinder for continuous zoom within the supported 0.5–5× range, or tap a zoom stop. Film thumbnails sample the current ungraded view up to four times per second. Collapsing the strip suspends thumbnail rendering.
+- Press the shutter again to cancel a timer. Leaving the active app also cancels a pending countdown.
+- The simulator scene uses a [coastal village photograph](https://images.unsplash.com/photo-1516483638261-f4dbaf036963) cropped under the [Unsplash License](https://unsplash.com/license). No network connection is required.
