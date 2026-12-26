@@ -76,7 +76,7 @@ struct Composition: Sendable {
     }
 }
 
-enum VLMError: LocalizedError {
+enum VLMError: LocalizedError, Equatable {
     case configuration, image, network, service(Int), invalidResponse
 
     var errorDescription: String? {
