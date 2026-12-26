@@ -26,6 +26,7 @@ final class CameraViewModel {
     @ObservationIgnored private var operation: Task<Void, Never>?
     @ObservationIgnored private var pendingZoom: Double?
     @ObservationIgnored private var previous: PreviousFrame?
+    @ObservationIgnored private var lookEdited = false
     @ObservationIgnored private var reference: simd_quatd?
     @ObservationIgnored private var aim: simd_quatd?
     @ObservationIgnored private var sourceFOV: (horizontal: Double, vertical: Double, zoom: Double)?
@@ -107,6 +108,7 @@ final class CameraViewModel {
         if scanning, let previous { zoom = previous.zoom }
         previous = nil
         suggestion = nil
+        lookEdited = false
         clearAlignment()
         service.onFrame = nil
         motion.onAttitude = nil
@@ -125,13 +127,24 @@ final class CameraViewModel {
         if phase == .ready { service.focus(at: point) }
     }
 
+    func selectPhotographer(_ value: Photographer) {
+        photographer = value
+        lookEdited = true
+    }
+
+    func selectPreset(_ value: FilmPreset) {
+        preset = value
+        lookEdited = true
+    }
+
     func selectZoom(_ value: Double) {
         guard phase == .ready || phase == .zooming, value.isFinite else { return }
-        suggestion = nil
-        previous = nil
-        clearAlignment()
         let range = service.zoomRange
         let target = min(max(value, max(0.5, range.lowerBound)), min(5, range.upperBound))
+        // Pinch starts at magnification 1. Keep the rings until the crop actually changes.
+        if suggestion != nil, target != zoom {
+            abandonSuggestion()
+        }
         // A pinch can deliver updates faster than AVFoundation accepts them.
         // Keep only the newest request while the previous one is in flight.
         if phase == .zooming {
@@ -165,6 +178,7 @@ final class CameraViewModel {
         let client = settings.client
         let apply = settings.applyRecommendations
         previous = PreviousFrame(zoom: zoom, preset: preset, photographer: photographer)
+        lookEdited = false
         reference = motion.attitude
         phase = .analyzing
         operation = Task {
@@ -260,6 +274,19 @@ final class CameraViewModel {
         }
     }
 
+    // Leaving the suggested crop is a new framing choice. Restore the look that
+    // composition applied, unless the photographer or film was changed by hand.
+    private func abandonSuggestion() {
+        if suggestion?.applied == true, !lookEdited, let previous {
+            preset = previous.preset
+            photographer = previous.photographer
+        }
+        suggestion = nil
+        previous = nil
+        lookEdited = false
+        clearAlignment()
+    }
+
     private func clearAlignment() {
         reference = nil
         aim = nil
@@ -299,6 +326,7 @@ final class CameraViewModel {
         operation?.cancel()
         self.previous = nil
         suggestion = nil
+        lookEdited = false
         clearAlignment()
         preset = previous.preset
         photographer = previous.photographer
@@ -354,6 +382,7 @@ final class CameraViewModel {
                 lastPhoto = pair.processed
                 suggestion = nil
                 previous = nil
+                lookEdited = false
                 clearAlignment()
             } catch {
                 guard !Task.isCancelled else { return }

@@ -7,7 +7,7 @@ struct PhotographerPickerBar: View {
         HStack(spacing: 8) {
             ForEach([Photographer.off, .romy, .nick], id: \.self) { photographer in
                 let active = model.photographer == photographer
-                Button { model.photographer = photographer } label: {
+                Button { model.selectPhotographer(photographer) } label: {
                     Text(title(photographer))
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(active ? .black : .white)

@@ -12,6 +12,29 @@ struct Composition: Sendable {
     let photographer: Photographer
     let lut: FilmPreset
 
+    var sceneTitle: String {
+        let key = scene.lowercased().replacingOccurrences(of: " ", with: "_")
+        switch key {
+        case "landscape", "coastal", "coastal_village", "seascape", "nature", "mountain", "cityscape":
+            return "风光"
+        case "portrait", "portrait_outdoor", "portrait_indoor", "people":
+            return "人像"
+        case "street", "street_photography":
+            return "街拍"
+        case "architecture", "building":
+            return "建筑"
+        case "food":
+            return "美食"
+        case "night", "night_scene":
+            return "夜景"
+        default:
+            if scene.unicodeScalars.contains(where: \.properties.isIdeographic) {
+                return scene
+            }
+            return scene.replacingOccurrences(of: "_", with: " ")
+        }
+    }
+
     private struct Payload: Decodable {
         let crop_box: [Double]
         let scene: String

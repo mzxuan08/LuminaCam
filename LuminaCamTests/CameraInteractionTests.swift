@@ -108,6 +108,43 @@ final class CameraInteractionTests: XCTestCase {
     }
 
     @MainActor
+    func testUnchangedZoomKeepsSuggestionAndChangedZoomRestoresLook() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults)
+        settings.mock = true
+        settings.applyRecommendations = true
+        let model = CameraViewModel(settings: settings)
+        model.preset = .natural
+        model.start()
+        defer { model.stop() }
+        try await waitForCamera(model)
+        model.compose(reduceMotion: true)
+        try await waitUntil { model.suggestion != nil }
+        let suggested = model.zoom
+        model.selectZoom(suggested)
+        XCTAssertNotNil(model.suggestion)
+        XCTAssertEqual(model.preset, .kodakGold)
+        model.selectZoom(1)
+        try await waitForCamera(model)
+        XCTAssertNil(model.suggestion)
+        XCTAssertEqual(model.zoom, 1)
+        XCTAssertEqual(model.preset, .natural)
+        XCTAssertEqual(model.photographer, .off)
+        XCTAssertFalse(model.aligned)
+
+        model.compose(reduceMotion: true)
+        try await waitUntil { model.suggestion != nil }
+        model.selectPreset(.fujiClassic)
+        model.selectZoom(2)
+        try await waitForCamera(model)
+        XCTAssertNil(model.suggestion)
+        XCTAssertEqual(model.preset, .fujiClassic)
+        XCTAssertEqual(model.photographer, .nick)
+    }
+
+    @MainActor
     func testSimulateAlignLocksTheRingsWithoutAutoShutter() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -126,6 +163,27 @@ final class CameraInteractionTests: XCTestCase {
         try await waitUntil(timeout: 3) { model.aligned }
         XCTAssertTrue(model.aligned)
         XCTAssertNil(model.lastPhoto)
+        XCTAssertEqual(model.phase, .ready)
+    }
+
+    @MainActor
+    func testAutoShutterCapturesOnceAfterAlignmentHold() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults)
+        settings.mock = true
+        settings.autoShutter = true
+        let model = CameraViewModel(settings: settings)
+        model.start()
+        defer { model.stop() }
+        try await waitForCamera(model)
+        model.compose(reduceMotion: true)
+        try await waitUntil { model.suggestion != nil }
+        model.simulateAlign()
+        try await waitUntil(timeout: 4) { model.lastPhoto != nil }
+        XCTAssertNotNil(model.lastOriginal)
+        XCTAssertNil(model.suggestion)
         XCTAssertEqual(model.phase, .ready)
     }
 

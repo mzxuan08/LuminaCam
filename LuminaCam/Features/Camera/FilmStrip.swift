@@ -9,7 +9,7 @@ struct FilmStrip: View {
         HStack(spacing: 8) {
             ForEach(FilmPreset.allCases, id: \.self) { preset in
                 let active = model.preset == preset
-                Button { model.preset = preset } label: {
+                Button { model.selectPreset(preset) } label: {
                     VStack(spacing: 5) {
                         Color(white: 0.16)
                             .frame(height: compact ? 33 : 48)
