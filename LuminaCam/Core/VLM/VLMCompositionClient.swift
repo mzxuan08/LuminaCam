@@ -118,19 +118,35 @@ struct VLMCompositionClient: Sendable {
         return data
     }
 
-    private struct Response: Decodable {
-        struct Choice: Decodable {
-            struct Message: Decodable { let content: String }
-            let message: Message
-        }
-        let choices: [Choice]
-    }
-
     static func parseResponse(_ data: Data, statusCode: Int) throws -> Composition {
         guard (200..<300).contains(statusCode) else { throw VLMError.service(statusCode) }
-        guard let response = try? JSONDecoder().decode(Response.self, from: data),
-              let first = response.choices.first else { throw VLMError.invalidResponse }
-        return try Composition.parse(first.message.content)
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let choices = root["choices"] as? [[String: Any]],
+              let message = choices.first?["message"] as? [String: Any],
+              let content = textContent(message["content"]) else {
+            throw VLMError.invalidResponse
+        }
+        return try Composition.parse(content)
+    }
+
+    /// OpenAI-compatible providers return either a string or an array of text parts.
+    private static func textContent(_ value: Any?) -> String? {
+        if let text = value as? String {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : text
+        }
+        if let parts = value as? [[String: Any]] {
+            let text = parts.compactMap { part -> String? in
+                if let piece = part["text"] as? String { return piece }
+                if let piece = part["content"] as? String { return piece }
+                return nil
+            }.joined()
+            return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+        }
+        if let part = value as? [String: Any] {
+            return textContent(part["text"] ?? part["content"])
+        }
+        return nil
     }
 
     private static let session: URLSession = {

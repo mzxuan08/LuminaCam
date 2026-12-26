@@ -51,7 +51,7 @@ struct CompositionOverlay: View {
                 HStack(spacing: 5) {
                     Image(systemName: "sparkles")
                     if suggestion.offline { Text("模拟") }
-                    Text(result.scene == "landscape" ? "风光" : result.scene)
+                    Text(result.sceneTitle)
                     Text("·")
                     if !suggestion.applied { Text("推荐") }
                     if result.photographer != .off { Text(photographer) }

@@ -15,6 +15,9 @@ final class VLMParserTests: XCTestCase {
         XCTAssertEqual(raw.crop.width, 0.6, accuracy: 1e-12)
         XCTAssertEqual(raw.crop.height, 0.6, accuracy: 1e-12)
         XCTAssertEqual(raw.scene, "portrait_outdoor")
+        XCTAssertEqual(raw.sceneTitle, "人像")
+        XCTAssertEqual(try Composition.parse(valid.replacingOccurrences(of: "portrait_outdoor", with: "coastal_village")).sceneTitle, "风光")
+        XCTAssertEqual(try Composition.parse(valid.replacingOccurrences(of: "portrait_outdoor", with: "湖边日落")).sceneTitle, "湖边日落")
         XCTAssertEqual(raw.photographer, .romy)
         XCTAssertEqual(raw.lut, .kodakGold)
         XCTAssertEqual(raw.tip, "镜头略微向右平移，人物置于右三分线")
@@ -54,6 +57,18 @@ final class VLMParserTests: XCTestCase {
             "choices": [["message": ["content": valid]]]
         ])
         XCTAssertEqual(try VLMCompositionClient.parseResponse(data, statusCode: 200).scene, "portrait_outdoor")
+        let parts = try JSONSerialization.data(withJSONObject: [
+            "choices": [["message": ["content": [
+                ["type": "text", "text": String(valid.prefix(20))],
+                ["type": "text", "text": String(valid.dropFirst(20))]
+            ]]]]
+        ])
+        XCTAssertEqual(try VLMCompositionClient.parseResponse(parts, statusCode: 200).photographer, .romy)
+        XCTAssertThrowsError(try VLMCompositionClient.parseResponse(
+            Data(#"{"choices":[{"message":{"content":null}}]}"#.utf8), statusCode: 200
+        )) {
+            XCTAssertEqual($0 as? VLMError, .invalidResponse)
+        }
         XCTAssertThrowsError(try VLMCompositionClient.parseResponse(Data(#"{"error":"secret"}"#.utf8), statusCode: 401)) {
             XCTAssertEqual($0 as? VLMError, .service(401))
             XCTAssertFalse($0.localizedDescription.contains("secret"))

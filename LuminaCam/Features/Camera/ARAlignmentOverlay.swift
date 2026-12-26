@@ -18,6 +18,13 @@ struct ARAlignmentOverlay: View {
                     .offset(x: offset.x, y: offset.y)
                 level
                     .offset(y: size.height * 0.28)
+                Text(aligned ? "已对齐" : alignmentValue)
+                    .font(.caption.bold())
+                    .foregroundStyle(aligned ? Color.green : .white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(.black.opacity(0.62), in: Capsule())
+                    .offset(y: 62)
             }
             .frame(width: size.width, height: size.height)
             .allowsHitTesting(false)
@@ -54,7 +61,7 @@ struct ARAlignmentOverlay: View {
 #if targetEnvironment(simulator)
 struct MockMotionHUD: View {
     @Bindable var model: CameraViewModel
-    @State private var expanded = false
+    @Binding var expanded: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
