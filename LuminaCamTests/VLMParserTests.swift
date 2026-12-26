@@ -10,7 +10,10 @@ final class VLMParserTests: XCTestCase {
 
     func testParsesRawAndFencedJSON() throws {
         let raw = try Composition.parse(valid)
-        XCTAssertEqual(raw.crop, CGRect(x: 0.18, y: 0.22, width: 0.6, height: 0.6))
+        XCTAssertEqual(raw.crop.origin.x, 0.18, accuracy: 1e-12)
+        XCTAssertEqual(raw.crop.origin.y, 0.22, accuracy: 1e-12)
+        XCTAssertEqual(raw.crop.width, 0.6, accuracy: 1e-12)
+        XCTAssertEqual(raw.crop.height, 0.6, accuracy: 1e-12)
         XCTAssertEqual(raw.scene, "portrait_outdoor")
         XCTAssertEqual(raw.photographer, .romy)
         XCTAssertEqual(raw.lut, .kodakGold)
@@ -113,7 +116,10 @@ final class VLMParserTests: XCTestCase {
         let start = ContinuousClock.now
         let result = try await client.analyze(CIImage(color: .blue).cropped(to: CGRect(x: 0, y: 0, width: 30, height: 40)))
         XCTAssertGreaterThanOrEqual(start.duration(to: .now), .milliseconds(400))
-        XCTAssertEqual(result.crop, CGRect(x: 0.18, y: 0.16, width: 0.6, height: 0.6))
+        XCTAssertEqual(result.crop.origin.x, 0.18, accuracy: 1e-12)
+        XCTAssertEqual(result.crop.origin.y, 0.16, accuracy: 1e-12)
+        XCTAssertEqual(result.crop.width, 0.6, accuracy: 1e-12)
+        XCTAssertEqual(result.crop.height, 0.6, accuracy: 1e-12)
         XCTAssertEqual(result.scene, "landscape")
         XCTAssertEqual(result.photographer, .nick)
         XCTAssertEqual(result.lut, .kodakGold)
