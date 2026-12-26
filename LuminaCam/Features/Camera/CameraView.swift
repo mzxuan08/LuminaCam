@@ -8,6 +8,8 @@ struct CameraView: View {
     @State private var reviewing = false
     @State private var filters = true
     @State private var focus: CGPoint?
+    @GestureState private var pinching = false
+    @State private var pinchStart: Double?
     @AppStorage("showGrid") private var grid = true
 
     var body: some View {
@@ -23,7 +25,7 @@ struct CameraView: View {
                     .clipShape(.rect(cornerRadius: 18))
                 Spacer(minLength: 6)
                 if filters {
-                    FilmStrip(selected: $model.preset, compact: compact)
+                    FilmStrip(model: model, compact: compact)
                         .disabled(model.phase == .capturing)
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
                 } else {
@@ -44,6 +46,7 @@ struct CameraView: View {
         .onAppear { resume() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { resume() }
+            if phase == .inactive { model.cancelCountdown() }
             if phase == .background { model.stop() }
         }
         .sheet(isPresented: $settings, onDismiss: resume) { preferences }
@@ -154,6 +157,20 @@ struct CameraView: View {
                 model.focus(at: CGPoint(x: location.x / proxy.size.width, y: location.y / proxy.size.height))
                 focus = location
             }
+            .simultaneousGesture(
+                MagnifyGesture()
+                    .updating($pinching) { _, state, _ in state = true }
+                    .onChanged { value in
+                        guard model.phase == .ready || model.phase == .zooming else { return }
+                        let start = pinchStart ?? model.zoom
+                        pinchStart = start
+                        focus = nil
+                        model.selectZoom(start * value.magnification)
+                    }
+            )
+            .onChange(of: pinching) { _, active in
+                if !active { pinchStart = nil }
+            }
             .overlay {
                 if let failure = model.failure {
                     ContentUnavailableView {
@@ -177,7 +194,20 @@ struct CameraView: View {
                 }
             }
             .overlay(alignment: .bottom) {
-                if !model.stops.isEmpty, model.failure == nil { zoomBar.padding(.bottom, 17) }
+                if !model.stops.isEmpty, model.failure == nil {
+                    VStack(spacing: 8) {
+                        if pinching || !model.stops.contains(model.zoom) {
+                            Text(model.zoom.formatted(.number.precision(.fractionLength(1...2))) + "×")
+                                .font(.subheadline.monospacedDigit().bold())
+                                .foregroundStyle(Color.filmYellow)
+                                .padding(.horizontal, 12).padding(.vertical, 5)
+                                .background(.black.opacity(0.6), in: Capsule())
+                                .allowsHitTesting(false)
+                        }
+                        zoomBar
+                    }
+                    .padding(.bottom, 17)
+                }
             }
         }
     }
@@ -201,8 +231,8 @@ struct CameraView: View {
         }
         .padding(4)
         .background(.black.opacity(0.56), in: Capsule())
-        .disabled(model.phase != .ready)
-        .sensoryFeedback(.selection, trigger: model.zoom)
+        .disabled(model.phase != .ready && model.phase != .zooming)
+        .sensoryFeedback(.selection, trigger: model.zoom) { _, new in model.stops.contains(new) }
     }
 
     private func controls(size: CGFloat) -> some View {
@@ -260,7 +290,7 @@ struct CameraView: View {
                     LabeledContent("画幅", value: "3:4")
                     LabeledContent("胶片", value: model.preset.title)
                 } footer: {
-                    Text("点按取景画面可对焦和测光。最近一张照片仅暂存在内存中，请在下次拍摄前从左下角打开并分享或保存。")
+                    Text("点按取景画面对焦和测光，双指捏合调整焦距。倒计时中再次按下快门可取消拍摄。最近一张照片仅暂存在内存中，请在下次拍摄前从左下角打开并分享或保存。")
                 }
             }
             .navigationTitle("设置").navigationBarTitleDisplayMode(.inline)

@@ -1,15 +1,15 @@
 import SwiftUI
 
 struct FilmStrip: View {
-    @Binding var selected: FilmPreset
+    let model: CameraViewModel
     let compact: Bool
     @State private var samples: [FilmPreset: UIImage] = [:]
 
     var body: some View {
         HStack(spacing: 8) {
             ForEach(FilmPreset.allCases, id: \.self) { preset in
-                let active = selected == preset
-                Button { selected = preset } label: {
+                let active = model.preset == preset
+                Button { model.preset = preset } label: {
                     VStack(spacing: 5) {
                         Color(white: 0.16)
                             .frame(height: compact ? 33 : 48)
@@ -36,15 +36,25 @@ struct FilmStrip: View {
             }
         }
         .padding(.horizontal, 16)
-        .sensoryFeedback(.selection, trigger: selected)
+        .sensoryFeedback(.selection, trigger: model.preset)
         .task {
-            guard samples.isEmpty, let url = Bundle.main.url(forResource: "FilmPreview", withExtension: "jpg") else { return }
-            samples = await Task.detached {
-                guard let small = CIImage(contentsOf: url) else { return [FilmPreset: UIImage]() }
-                return FilmPreset.allCases.reduce(into: [:]) { result, preset in
-                    result[preset] = LUTLoader.render(small, preset: preset)
+            // At most one render in flight. The simulator reuses its image
+            // between zoom changes; don't regrade the same frame every tick.
+            weak var previous: CIImage?
+            while !Task.isCancelled {
+                if let frame = model.preview {
+                    if previous !== frame {
+                        let next = await LUTLoader.thumbnails(frame)
+                        guard !Task.isCancelled else { return }
+                        previous = frame
+                        samples = next
+                    }
+                } else if !samples.isEmpty {
+                    previous = nil
+                    samples = [:]
                 }
-            }.value
+                try? await Task.sleep(for: .milliseconds(250))
+            }
         }
     }
 }

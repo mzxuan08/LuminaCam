@@ -8,6 +8,7 @@ final class CameraViewModel {
 
     private let service: any CameraServiceProtocol
     @ObservationIgnored private var operation: Task<Void, Never>?
+    @ObservationIgnored private var pendingZoom: Double?
     private(set) var phase: Phase = .stopped
     private(set) var preview: CIImage?
     private(set) var lastPhoto: UIImage?
@@ -57,6 +58,7 @@ final class CameraViewModel {
     func stop() {
         operation?.cancel()
         operation = nil
+        pendingZoom = nil
         service.onFrame = nil
         service.stop()
         preview = nil
@@ -73,28 +75,46 @@ final class CameraViewModel {
     }
 
     func selectZoom(_ value: Double) {
-        guard phase == .ready, zoom != value else { return }
+        guard phase == .ready || phase == .zooming, value.isFinite else { return }
+        let range = service.zoomRange
+        let target = min(max(value, max(0.5, range.lowerBound)), min(5, range.upperBound))
+        // A pinch can deliver updates faster than AVFoundation accepts them.
+        // Keep only the newest request while the previous one is in flight.
+        if phase == .zooming {
+            pendingZoom = target
+            return
+        }
+        guard zoom != target else { return }
+        pendingZoom = target
         phase = .zooming
         operation = Task {
             do {
-                try await service.setZoom(value)
-                try Task.checkCancellation()
-                zoom = value
+                while let next = pendingZoom {
+                    try Task.checkCancellation()
+                    pendingZoom = nil
+                    guard next != zoom else { continue }
+                    try await service.setZoom(next)
+                    try Task.checkCancellation()
+                    zoom = next
+                }
             } catch {
                 guard !Task.isCancelled else { return }
+                pendingZoom = nil
                 message = error.localizedDescription
             }
             phase = .ready
         }
     }
 
+    func cancelCountdown() {
+        guard countdown > 0 else { return }
+        operation?.cancel()
+        countdown = 0
+        phase = .ready
+    }
+
     func shoot() {
-        if countdown > 0 {
-            operation?.cancel()
-            countdown = 0
-            phase = .ready
-            return
-        }
+        if countdown > 0 { return cancelCountdown() }
         guard phase == .ready else { return }
         phase = .capturing
         countdown = delay
@@ -102,8 +122,10 @@ final class CameraViewModel {
             do {
                 while countdown > 0 {
                     try await Task.sleep(for: .seconds(1))
+                    try Task.checkCancellation()
                     countdown -= 1
                 }
+                try Task.checkCancellation()
                 let source = try await service.capture(flash: flash)
                 try Task.checkCancellation()
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()

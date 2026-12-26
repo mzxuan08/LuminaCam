@@ -82,6 +82,28 @@ enum LUTLoader {
 
     private static let stillContext = CIContext(options: [.cacheIntermediates: false])
 
+    /// Sample the center of the ungraded view once, before running the four
+    /// cubes. The resulting thumbnails never retain a camera pixel buffer.
+    static func thumbnails(_ source: CIImage) async -> [FilmPreset: UIImage] {
+        let bounds = source.extent
+        guard !bounds.isInfinite, !bounds.isEmpty else { return [:] }
+        let target = CGRect(x: 0, y: 0, width: 192, height: 112)
+        let scale = max(target.width / bounds.width, target.height / bounds.height)
+        let fill = CGAffineTransform(a: scale, b: 0, c: 0, d: scale,
+                                     tx: target.midX - scale * bounds.midX,
+                                     ty: target.midY - scale * bounds.midY)
+        guard let sample = stillContext.createCGImage(source.transformed(by: fill), from: target,
+                                                       format: .RGBA8, colorSpace: colorSpace,
+                                                       deferred: false) else { return [:] }
+        let small = CIImage(cgImage: sample)
+        var images: [FilmPreset: UIImage] = [:]
+        for preset in FilmPreset.allCases {
+            guard !Task.isCancelled else { return [:] }
+            images[preset] = render(small, preset: preset)
+        }
+        return images
+    }
+
     /// Render eagerly on the caller's background queue for thumbnails and full-size captures.
     static func render(_ image: CIImage, preset: FilmPreset) -> UIImage? {
         let bounds = image.extent
