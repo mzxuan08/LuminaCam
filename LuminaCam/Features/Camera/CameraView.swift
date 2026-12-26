@@ -6,6 +6,7 @@ struct CameraView: View {
     @State private var model = CameraViewModel()
     @State private var settings = false
     @State private var reviewing = false
+    @State private var captureReviewArmed = false
     @State private var filters = true
     @State private var focus: CGPoint?
     @GestureState private var pinching = false
@@ -16,14 +17,14 @@ struct CameraView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let compact = proxy.size.height - proxy.size.width * 4 / 3 < 245
+            let ratio = model.settings.aspect.widthOverHeight
+            let compact = proxy.size.height - proxy.size.width / ratio < 245
             let size: CGFloat = compact ? 68 : 80
             #if targetEnvironment(simulator)
-            let chrome: CGFloat = (compact ? 286 : 329) + (poseHUDExpanded ? 132 : 0)
+            let chrome: CGFloat = (compact ? 322 : 365) + (poseHUDExpanded ? 132 : 0)
             #else
             let chrome: CGFloat = compact ? 242 : 285
             #endif
-            let ratio = model.settings.aspect.widthOverHeight
             let width = max(0, min(proxy.size.width, (proxy.size.height - chrome) * ratio))
             VStack(spacing: 0) {
                 toolbar.frame(height: compact ? 48 : 56)
@@ -58,7 +59,10 @@ struct CameraView: View {
         .foregroundStyle(.white)
         .buttonStyle(.plain)
         .background(Color.graphite.ignoresSafeArea())
-        .onAppear { resume() }
+        .onAppear {
+            captureReviewArmed = true
+            resume()
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { resume() }
             if phase == .inactive {
@@ -74,11 +78,16 @@ struct CameraView: View {
         }
         .sheet(isPresented: $reviewing, onDismiss: resume) {
             if let photo = model.lastPhoto {
-                PhotoReviewSheet(original: model.lastOriginal ?? photo, processed: photo)
+                PhotoReviewSheet(original: model.lastOriginal ?? photo, processed: photo,
+                                 look: model.lastLookTitle) {
+                    reviewing = false
+                }
             }
         }
         .onChange(of: model.lastPhoto) { _, photo in
-            if photo != nil, scenePhase == .active {
+            // A restored thumbnail is already present before the camera appears.
+            // Only a newly captured frame should open the review sheet.
+            if captureReviewArmed, photo != nil, scenePhase == .active {
                 reviewing = true
                 model.stop()
             }

@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        run: xcodegen generate
+      - name: Select iPhone simulator
+        id: simulator
+        run: |
+          name=$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ { gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1); print $1; exit }')
+          if [ -z "$name" ]; then
+            echo "No available iPhone simulator" >&2
+            xcrun simctl list devices available >&2
+            exit 1
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "Using $name"
+      - name: Run unit tests
+        run: |
+          xcodebuild test \
+            -project LuminaCam.xcodeproj \
+            -scheme LuminaCam \
+            -destination "platform=iOS Simulator,name=${{ steps.simulator.outputs.name }},OS=latest"
+      - name: Build unsigned IPA
+        run: ./scripts/build_unsigned_ipa.sh
+      - name: Report IPA size
+        run: ls -lh build/LuminaCam-unsigned.ipa

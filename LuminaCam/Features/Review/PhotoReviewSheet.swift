@@ -4,6 +4,8 @@ import SwiftUI
 struct PhotoReviewSheet: View {
     let original: UIImage
     let processed: UIImage
+    var look: String = ""
+    var onRetake: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @State private var split = 0.5
     @State private var saving = false
@@ -38,6 +40,11 @@ struct PhotoReviewSheet: View {
                     .accessibilityLabel("前后对比")
                     .accessibilityValue("原片显示 \(Int(split * 100))%")
                 }
+                if !look.isEmpty {
+                    Text(look)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.filmYellow)
+                }
                 Text("左右拖动对比原片与成片")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -52,6 +59,12 @@ struct PhotoReviewSheet: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(saving || saved)
                 .padding(.horizontal, 20)
+                Button("再拍一张") {
+                    onRetake()
+                    dismiss()
+                }
+                .font(.headline)
+                .accessibilityLabel("再拍一张")
             }
             .padding(.bottom, 16)
             .background(Color.graphite.ignoresSafeArea())

@@ -27,6 +27,7 @@ final class CameraViewModel {
     }
 
     let settings: AppSettings
+    private let photos: LastPhotoStore
     private let service: any CameraServiceProtocol
     private let motion: any MotionServiceProtocol
     @ObservationIgnored private var operation: Task<Void, Never>?
@@ -42,12 +43,14 @@ final class CameraViewModel {
     @ObservationIgnored private var didHapticAlign = false
     @ObservationIgnored private var didAutoShutter = false
     private(set) var suggestion: Suggestion?
-    var photographer: Photographer = .off
+    var photographer: Photographer
     var scanning: Bool { phase == .analyzing || phase == .reframing }
     private(set) var phase: Phase = .stopped
     private(set) var preview: CIImage?
     private(set) var lastPhoto: UIImage?
     private(set) var lastOriginal: UIImage?
+    private(set) var lastPreset: FilmPreset
+    private(set) var lastPhotographer: Photographer
     private(set) var zoom: Double
     private(set) var stops: [Double] = []
     private(set) var hasFlash = false
@@ -61,16 +64,22 @@ final class CameraViewModel {
     var message: String?
     var flash = false
     var delay = 0
-    var preset = FilmPreset.natural
+    var preset: FilmPreset
     #if targetEnvironment(simulator)
     private(set) var mockYaw = 0.0
     private(set) var mockPitch = 0.0
     #endif
 
-    init(settings: AppSettings = AppSettings()) {
+    init(settings: AppSettings = AppSettings(), photos: LastPhotoStore = .shared) {
         self.settings = settings
+        self.photos = photos
+        photographer = settings.photographer
+        preset = settings.preset
+        lastPreset = settings.preset
+        lastPhotographer = settings.photographer
         #if targetEnvironment(simulator)
-        service = MockCameraService()
+        let camera = MockCameraService()
+        service = camera
         motion = MockMotionService()
         zoom = 0.5
         #else
@@ -78,6 +87,12 @@ final class CameraViewModel {
         motion = RealMotionService()
         zoom = 1
         #endif
+        if let saved = photos.load() {
+            lastOriginal = saved.original
+            lastPhoto = saved.processed
+            lastPreset = saved.preset
+            lastPhotographer = saved.photographer
+        }
     }
 
     func start() {
@@ -92,6 +107,9 @@ final class CameraViewModel {
         operation = Task {
             do {
                 try await service.setAspect(settings.aspect)
+                #if targetEnvironment(simulator)
+                try await (service as? MockCameraService)?.setScene(settings.mockScene)
+                #endif
                 try await service.start()
                 try Task.checkCancellation()
                 hasFlash = service.hasFlash
@@ -149,13 +167,35 @@ final class CameraViewModel {
 
     func selectPhotographer(_ value: Photographer) {
         photographer = value
+        settings.photographer = value
         lookEdited = true
     }
 
     func selectPreset(_ value: FilmPreset) {
         preset = value
+        settings.preset = value
         lookEdited = true
     }
+
+    var lastLookTitle: String {
+        let photographer = lastPhotographer == .off ? "原片" : lastPhotographer.rawValue.capitalized
+        return "\(photographer) · \(lastPreset.title)"
+    }
+
+    #if targetEnvironment(simulator)
+    func applyMockScene(_ scene: MockScene) {
+        guard settings.mockScene != scene else { return }
+        settings.mockScene = scene
+        if scanning || suggestion != nil { resetComposition() }
+        Task {
+            do {
+                try await (service as? MockCameraService)?.setScene(scene)
+            } catch {
+                message = error.localizedDescription
+            }
+        }
+    }
+    #endif
 
     func selectZoom(_ value: Double) {
         guard phase == .ready || phase == .zooming, value.isFinite else { return }
@@ -217,6 +257,8 @@ final class CameraViewModel {
                 if apply {
                     preset = result.lut
                     photographer = result.photographer
+                    settings.preset = preset
+                    settings.photographer = photographer
                 }
                 sourceFOV = (frame.horizontalFOV, frame.verticalFOV, frame.zoom)
                 beginAlignment(target)
@@ -301,6 +343,8 @@ final class CameraViewModel {
         if suggestion?.applied == true, !lookEdited, let previous {
             preset = previous.preset
             photographer = previous.photographer
+            settings.preset = preset
+            settings.photographer = photographer
         }
         suggestion = nil
         previous = nil
@@ -351,6 +395,8 @@ final class CameraViewModel {
         clearAlignment()
         preset = previous.preset
         photographer = previous.photographer
+        settings.preset = preset
+        settings.photographer = photographer
         // Always restore the device, even if cancellation landed between a
         // hardware change and the corresponding UI update.
         phase = .zooming
@@ -401,6 +447,10 @@ final class CameraViewModel {
                 guard let pair else { throw CameraServiceError.capture }
                 lastOriginal = pair.original
                 lastPhoto = pair.processed
+                lastPreset = preset
+                lastPhotographer = photographer
+                photos.save(LastCapture(original: pair.original, processed: pair.processed,
+                                        preset: preset, photographer: photographer))
                 suggestion = nil
                 previous = nil
                 lookEdited = false

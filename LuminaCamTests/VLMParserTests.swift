@@ -147,6 +147,12 @@ final class VLMParserTests: XCTestCase {
         XCTAssertEqual(result.crop.width, 0.6, accuracy: 1e-12)
         XCTAssertEqual(result.crop.height, 0.6, accuracy: 1e-12)
         XCTAssertEqual(result.scene, "landscape")
+        let portrait = VLMCompositionClient(baseURL: "https://example.org", apiKey: "", model: "gemini-2.5-flash",
+                                            mock: false, mockPortrait: true)
+        let portraitResult = try await portrait.analyze(CIImage(color: .blue).cropped(to: CGRect(x: 0, y: 0, width: 30, height: 40)))
+        XCTAssertEqual(portraitResult.scene, "portrait_outdoor")
+        XCTAssertEqual(portraitResult.photographer, .romy)
+        XCTAssertEqual(portraitResult.lut, .ccdCool)
         XCTAssertEqual(result.photographer, .nick)
         XCTAssertEqual(result.lut, .kodakGold)
         XCTAssertEqual(result.tip, "镜头稍向左上方移动，让海岸线落在下三分线。")

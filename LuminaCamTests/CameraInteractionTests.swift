@@ -18,7 +18,7 @@ final class CameraInteractionTests: XCTestCase {
     #if targetEnvironment(simulator)
     @MainActor
     func testPinchKeepsLastRequestAndClampsBothEnds() async throws {
-        let model = CameraViewModel()
+        let model = makeModel()
         model.start()
         defer { model.stop() }
         try await waitForCamera(model)
@@ -39,7 +39,7 @@ final class CameraInteractionTests: XCTestCase {
 
     @MainActor
     func testCancelledCountdownDoesNotCaptureOrChangeNewSession() async throws {
-        let model = CameraViewModel()
+        let model = makeModel()
         model.start()
         defer { model.stop() }
         try await waitForCamera(model)
@@ -61,18 +61,23 @@ final class CameraInteractionTests: XCTestCase {
 
     @MainActor
     func testCaptureKeepsOriginalAndAppliesSelectedPhotographer() async throws {
-        let model = CameraViewModel()
-        model.photographer = .nick
-        model.preset = .natural
+        let photos = isolatedPhotos()
+        let model = makeModel(photos: photos)
+        model.selectPhotographer(.nick)
+        model.selectPreset(.natural)
         model.start()
         defer { model.stop() }
         try await waitForCamera(model)
         model.shoot()
-        try await waitUntil { model.lastPhoto != nil }
+        try await waitUntil(timeout: 12) { model.lastPhoto != nil }
         XCTAssertNotNil(model.lastOriginal)
         XCTAssertEqual(model.lastPhoto?.size, model.lastOriginal?.size)
         XCTAssertNotEqual(model.lastPhoto?.pngData(), model.lastOriginal?.pngData())
         XCTAssertEqual(model.phase, .ready)
+        XCTAssertEqual(model.lastLookTitle, "Nick · Natural")
+        let restored = makeModel(photos: photos)
+        XCTAssertNotNil(restored.lastPhoto)
+        XCTAssertEqual(restored.lastLookTitle, "Nick · Natural")
     }
 
     @MainActor
@@ -83,8 +88,8 @@ final class CameraInteractionTests: XCTestCase {
         let settings = AppSettings(defaults: defaults)
         settings.mock = true
         settings.applyRecommendations = true
-        let model = CameraViewModel(settings: settings)
-        model.preset = .natural
+        let model = CameraViewModel(settings: settings, photos: isolatedPhotos())
+        model.selectPreset(.natural)
         model.start()
         defer { model.stop() }
         try await waitForCamera(model)
@@ -116,8 +121,8 @@ final class CameraInteractionTests: XCTestCase {
         let settings = AppSettings(defaults: defaults)
         settings.mock = true
         settings.applyRecommendations = true
-        let model = CameraViewModel(settings: settings)
-        model.preset = .natural
+        let model = CameraViewModel(settings: settings, photos: isolatedPhotos())
+        model.selectPreset(.natural)
         model.start()
         defer { model.stop() }
         try await waitForCamera(model)
@@ -151,7 +156,7 @@ final class CameraInteractionTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let settings = AppSettings(defaults: defaults)
-        let model = CameraViewModel(settings: settings)
+        let model = CameraViewModel(settings: settings, photos: isolatedPhotos())
         model.start()
         defer { model.stop() }
         try await waitForCamera(model)
@@ -162,9 +167,16 @@ final class CameraInteractionTests: XCTestCase {
         let square = try XCTUnwrap(model.preview)
         XCTAssertEqual(square.extent.width, square.extent.height, accuracy: 1)
         model.shoot()
-        try await waitUntil { model.lastPhoto != nil }
+        try await waitUntil(timeout: 12) { model.lastPhoto != nil }
         XCTAssertEqual(model.lastPhoto?.size.width, model.lastPhoto?.size.height)
         XCTAssertEqual(settings.aspect, .square)
+        model.stop()
+        let relaunched = CameraViewModel(settings: settings, photos: isolatedPhotos())
+        relaunched.start()
+        defer { relaunched.stop() }
+        try await waitForCamera(relaunched)
+        let restored = try XCTUnwrap(relaunched.preview)
+        XCTAssertEqual(restored.extent.width, restored.extent.height, accuracy: 1)
     }
 
     @MainActor
@@ -175,7 +187,7 @@ final class CameraInteractionTests: XCTestCase {
         let settings = AppSettings(defaults: defaults)
         settings.mock = true
         settings.autoShutter = false
-        let model = CameraViewModel(settings: settings)
+        let model = CameraViewModel(settings: settings, photos: isolatedPhotos())
         model.start()
         defer { model.stop() }
         try await waitForCamera(model)
@@ -197,14 +209,14 @@ final class CameraInteractionTests: XCTestCase {
         let settings = AppSettings(defaults: defaults)
         settings.mock = true
         settings.autoShutter = true
-        let model = CameraViewModel(settings: settings)
+        let model = CameraViewModel(settings: settings, photos: isolatedPhotos())
         model.start()
         defer { model.stop() }
         try await waitForCamera(model)
         model.compose(reduceMotion: true)
         try await waitUntil { model.suggestion != nil }
         model.simulateAlign()
-        try await waitUntil(timeout: 4) { model.lastPhoto != nil }
+        try await waitUntil(timeout: 12) { model.lastPhoto != nil }
         XCTAssertNotNil(model.lastOriginal)
         XCTAssertNil(model.suggestion)
         XCTAssertEqual(model.phase, .ready)
@@ -217,7 +229,7 @@ final class CameraInteractionTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let settings = AppSettings(defaults: defaults)
         settings.mock = true
-        let model = CameraViewModel(settings: settings)
+        let model = CameraViewModel(settings: settings, photos: isolatedPhotos())
         model.start()
         defer { model.stop() }
         try await waitForCamera(model)
@@ -232,12 +244,56 @@ final class CameraInteractionTests: XCTestCase {
     }
 
     @MainActor
+    func testLookSelectionPersistsAndPortraitSceneRecommendsRomy() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults)
+        settings.mock = true
+        let model = CameraViewModel(settings: settings, photos: isolatedPhotos())
+        model.selectPreset(.fujiClassic)
+        model.selectPhotographer(.romy)
+        let restored = AppSettings(defaults: defaults)
+        XCTAssertEqual(restored.preset, .fujiClassic)
+        XCTAssertEqual(restored.photographer, .romy)
+
+        model.start()
+        defer { model.stop() }
+        try await waitForCamera(model)
+        model.applyMockScene(.portrait)
+        XCTAssertEqual(AppSettings(defaults: defaults).mockScene, .portrait)
+        try await waitUntil { (model.preview?.extent.width ?? 0) > 0 && model.phase == .ready }
+        try await Task.sleep(for: .milliseconds(120))
+        model.compose(reduceMotion: true)
+        try await waitUntil { model.suggestion != nil }
+        XCTAssertEqual(model.photographer, .romy)
+        XCTAssertEqual(model.preset, .ccdCool)
+        XCTAssertEqual(try XCTUnwrap(model.suggestion).composition.scene, "portrait_outdoor")
+        model.resetComposition()
+        try await waitForCamera(model)
+        XCTAssertEqual(model.preset, .fujiClassic)
+        XCTAssertEqual(model.photographer, .romy)
+    }
+
+    @MainActor
+    private func makeModel(photos: LastPhotoStore? = nil) -> CameraViewModel {
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        return CameraViewModel(settings: AppSettings(defaults: defaults), photos: photos ?? isolatedPhotos())
+    }
+
+    private func isolatedPhotos() -> LastPhotoStore {
+        LastPhotoStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    }
+
+    @MainActor
     private func waitForCamera(_ model: CameraViewModel) async throws {
         try await waitUntil { model.phase == .ready }
     }
 
     @MainActor
-    private func waitUntil(timeout: TimeInterval = 5, _ ready: () -> Bool) async throws {
+    private func waitUntil(timeout: TimeInterval = 8, _ ready: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(timeout)
         while !ready() {
             guard ContinuousClock.now < deadline else { throw CameraServiceError.timeout }

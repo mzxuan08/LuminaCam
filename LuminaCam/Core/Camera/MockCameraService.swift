@@ -11,6 +11,7 @@ final class MockCameraService: CameraServiceProtocol {
     let hasFlash = true
 
     private(set) var aspect = FrameAspect.threeFour
+    private(set) var scene = MockScene.landscape
     private var timer: DispatchSourceTimer?
     private var source: CIImage?
     private var sample: CIImage?
@@ -20,13 +21,7 @@ final class MockCameraService: CameraServiceProtocol {
     func start() async throws {
         try Task.checkCancellation()
         guard timer == nil else { return }
-        guard let url = Bundle.main.url(forResource: "Sample", withExtension: "jpg"),
-              let image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]),
-              image.extent.width >= 3, image.extent.height >= 4 else {
-            throw CameraServiceError.sample
-        }
-        source = image
-        sample = image.cameraPortraitCrop(aspect)
+        try loadScene(scene)
         refreshFrame()
         let timer = DispatchSource.makeTimerSource(queue: .main)
         let interval = DispatchTimeInterval.nanoseconds(1_000_000_000 / 30)
@@ -51,6 +46,24 @@ final class MockCameraService: CameraServiceProtocol {
         sample = source.cameraPortraitCrop(aspect)
         refreshFrame()
         publishPreview()
+    }
+
+    func setScene(_ scene: MockScene) async throws {
+        self.scene = scene
+        guard timer != nil else { return }
+        try loadScene(scene)
+        refreshFrame()
+        publishPreview()
+    }
+
+    private func loadScene(_ scene: MockScene) throws {
+        guard let url = Bundle.main.url(forResource: scene.resource, withExtension: "jpg"),
+              let image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]),
+              image.extent.width >= 3, image.extent.height >= 4 else {
+            throw CameraServiceError.sample
+        }
+        source = image
+        sample = image.cameraPortraitCrop(aspect)
     }
 
     func focus(at point: CGPoint) {}
