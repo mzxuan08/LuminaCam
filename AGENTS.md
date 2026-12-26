@@ -12,7 +12,7 @@ Core workflow:
 - **Platform**: iOS 17.0+, Swift 5.9+, SwiftUI + `@Observable` (Observation framework).
 - **Project Generation**: MUST use **XcodeGen** (`project.yml`). NEVER manually edit `*.xcodeproj/project.pbxproj`. If `xcodegen` is missing in the environment, run `brew install xcodegen` before generating the project.
 - **No Heavy Third-Party Dependencies**: Prefer native Apple frameworks (`AVFoundation`, `CoreMotion`, `CoreImage`, `MetalKit`, `Vision`, `Photos`, `SwiftUI`). Keep external SPM packages at zero unless strictly justified.
-- **No Hardcoded Secrets**: VLM `baseURL`, `apiKey`, and `model` MUST be configurable via an in-app Settings sheet and stored in `UserDefaults` (with sensible defaults for OpenAI-compatible endpoints like Gemini or Qwen-VL).
+- **No Hardcoded Secrets**: VLM `baseURL`, `apiKey`, and `model` MUST be configurable via an in-app Settings sheet. Store `baseURL` and `model` in `UserDefaults`, and store `apiKey` in the Keychain (with sensible defaults for OpenAI-compatible endpoints like Gemini or Qwen-VL).
 - **Info.plist Permissions**: Always configure `NSCameraUsageDescription`, `NSPhotoLibraryAddUsageDescription`, and `NSMotionUsageDescription` in `project.yml`.
 
 ## 3. Architecture & Directory Layout

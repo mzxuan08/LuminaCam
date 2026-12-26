@@ -92,7 +92,7 @@ enum CameraServiceError: LocalizedError {
         case .zoom: return "无法调整变焦，请重试。"
         case .capture: return "拍摄失败，请重试。"
         case .timeout: return "相机响应超时，请重试。"
-        case .sample: return "无法加载示例照片 Sample.jpg。"
+        case .sample: return "无法加载模拟器示例照片。"
         }
     }
 }

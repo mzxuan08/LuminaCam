@@ -21,7 +21,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.luminacam.app
         TARGETED_DEVICE_FAMILY: "1"
-        "EXCLUDED_SOURCE_FILE_NAMES[sdk=iphoneos*]": Sample.jpg
+        "EXCLUDED_SOURCE_FILE_NAMES[sdk=iphoneos*]": "Sample.jpg SamplePortrait.jpg"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: LuminaCam/Resources/Info.plist

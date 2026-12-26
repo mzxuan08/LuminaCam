@@ -90,11 +90,25 @@ struct MockMotionHUD: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button {
-                withAnimation(.snappy) { expanded.toggle() }
-            } label: {
-                Label(expanded ? "收起姿态调试" : "姿态调试", systemImage: "gyroscope")
-                    .font(.caption.bold())
+            HStack(spacing: 8) {
+                ForEach(MockScene.allCases, id: \.self) { scene in
+                    let active = model.settings.mockScene == scene
+                    Button(scene.title) { model.applyMockScene(scene) }
+                        .font(.caption.bold())
+                        .foregroundStyle(active ? .black : .white)
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(active ? Color.filmYellow : .white.opacity(0.12), in: Capsule())
+                        .accessibilityLabel("模拟\(scene.title)样张")
+                        .accessibilityAddTraits(active ? .isSelected : [])
+                }
+                Spacer()
+                Button {
+                    withAnimation(.snappy) { expanded.toggle() }
+                } label: {
+                    Label(expanded ? "收起姿态调试" : "姿态调试", systemImage: "gyroscope")
+                        .font(.caption.bold())
+                }
             }
             if expanded {
                 labeledSlider("偏航", value: yawBinding, range: -40...40)

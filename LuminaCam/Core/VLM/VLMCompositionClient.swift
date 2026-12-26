@@ -6,19 +6,21 @@ struct VLMCompositionClient: Sendable {
     private let baseURL: String
     private let apiKey: String
     private let model: String
+    private let mockPortrait: Bool
     var isOffline: Bool { apiKey.isEmpty }
 
-    init(baseURL: String, apiKey: String, model: String, mock: Bool) {
+    init(baseURL: String, apiKey: String, model: String, mock: Bool, mockPortrait: Bool = false) {
         self.baseURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         self.apiKey = mock ? "" : apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         self.model = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.mockPortrait = mockPortrait
     }
 
     func analyze(_ image: CIImage) async throws -> Composition {
         try Task.checkCancellation()
         if isOffline {
             try await Task.sleep(for: .milliseconds(400))
-            return try Composition.parse(Self.sample)
+            return try Composition.parse(mockPortrait ? Self.portraitSample : Self.sample)
         }
 
         let request = try makeRequest(for: image)
@@ -42,6 +44,16 @@ struct VLMCompositionClient: Sendable {
       "recommended_photographer": "nick",
       "recommended_lut": "kodak_gold",
       "tip": "镜头稍向左上方移动，让海岸线落在下三分线。"
+    }
+    """
+
+    private static let portraitSample = """
+    {
+      "crop_box": [0.16, 0.10, 0.84, 0.86],
+      "scene": "portrait_outdoor",
+      "recommended_photographer": "romy",
+      "recommended_lut": "ccd_cool",
+      "tip": "镜头略微向右平移，人物置于右三分线，并留出头顶空间。"
     }
     """
 

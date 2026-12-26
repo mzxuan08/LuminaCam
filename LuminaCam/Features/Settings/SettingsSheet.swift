@@ -58,7 +58,7 @@ struct SettingsSheet: View {
                         } else {
                             Label("在线分析 · 点按「AI 构图」将发送一张压缩取景图，可能产生费用。", systemImage: "icloud")
                         }
-                        Text("仅使用可信的 HTTPS 服务，切换服务前请先清除旧密钥。API Key 保存在本机 UserDefaults，未单独加密。留空时自动离线。")
+                        Text("仅使用可信的 HTTPS 服务，切换服务前请先清除旧密钥。API Key 保存在本机 Keychain。留空时自动离线。")
                     }
                 }
                 .textInputAutocapitalization(.never)
