@@ -124,11 +124,13 @@ struct LiveFilterRenderer: UIViewRepresentable {
             DispatchQueue.global(qos: .userInitiated).async { [context, weak self, weak view] in
                 let scale = min(1, 1024 / max(image.extent.width, image.extent.height))
                 let fitted = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-                let liveMask = photographer == .romy
-                    ? (mask ?? CIImage(color: .white).cropped(to: fitted.extent))
-                    : nil
-                let frame = PostProcessPipeline.applyPreview(to: fitted, photographer: photographer,
-                                                             preset: preset, mask: liveMask)
+                let frame: CIImage
+                if photographer == .romy, mask == nil {
+                    frame = LUTLoader.apply(to: fitted, preset: preset)
+                } else {
+                    frame = PostProcessPipeline.applyPreview(to: fitted, photographer: photographer,
+                                                             preset: preset, mask: photographer == .romy ? mask : nil)
+                }
                 let bitmap = context.createCGImage(frame, from: frame.extent, format: .RGBA8,
                                                    colorSpace: LUTLoader.colorSpace, deferred: false)
                 DispatchQueue.main.async { [weak self, weak view] in
@@ -145,14 +147,13 @@ struct LiveFilterRenderer: UIViewRepresentable {
         }
 
         private func graded(_ image: CIImage) -> CIImage {
-            let liveMask: CIImage?
-            if photographer == .romy {
-                liveMask = mask ?? CIImage(color: .white).cropped(to: image.extent)
-            } else {
-                liveMask = nil
+            // Hold the film look until the first person mask arrives, so Romy
+            // does not flash a full-frame CCD lift on the live finder.
+            if photographer == .romy, mask == nil {
+                return LUTLoader.apply(to: image, preset: preset)
             }
             return PostProcessPipeline.applyPreview(to: image, photographer: photographer,
-                                                    preset: preset, mask: liveMask)
+                                                    preset: preset, mask: photographer == .romy ? mask : nil)
         }
 
         private func refreshMask(from image: CIImage) {
