@@ -9,6 +9,7 @@ final class RealCameraService: CameraServiceProtocol {
     private(set) var zoomRange = 1.0...1.0
     private(set) var lensStops: [Double] = [1]
     private(set) var hasFlash = false
+    private(set) var aspect = FrameAspect.threeFour
 
     private let camera = CaptureSession()
     private var generation = 0
@@ -42,6 +43,11 @@ final class RealCameraService: CameraServiceProtocol {
         camera.queue.async { [camera] in camera.stop() }
     }
 
+    func setAspect(_ aspect: FrameAspect) async throws {
+        self.aspect = aspect
+        try await camera.perform { $0.aspect = aspect }
+    }
+
     func setZoom(_ zoom: Double) async throws {
         try await camera.perform { try $0.setZoom(zoom) }
     }
@@ -71,6 +77,7 @@ private final class CaptureSession: NSObject, @unchecked Sendable {
     private var device: AVCaptureDevice?
     private var photoOutput: AVCapturePhotoOutput?
     private var mapper = ZoomMapper(deviceRange: 1...1, switchOverFactors: [])
+    var aspect = FrameAspect.threeFour
     private var preview: (@MainActor @Sendable (CIImage) -> Void)?
     private var previewInFlight = false
     private var previewAfter: TimeInterval = 0
@@ -206,12 +213,11 @@ private final class CaptureSession: NSObject, @unchecked Sendable {
               point.x.isFinite, point.y.isFinite, (try? device.lockForConfiguration()) != nil else { return }
         defer { device.unlockForConfiguration() }
         let size = device.activeFormat.formatDescription.dimensions
-        let aspect = CGFloat(size.height) / CGFloat(size.width)
-        let x = min(max(point.x, 0), 1) - 0.5
-        let y = min(max(point.y, 0), 1) - 0.5
-        // Undo the centered 3:4 crop, then undo the portrait rotation.
-        let sensor = CGPoint(x: 0.5 + y * min(1, aspect / 0.75),
-                             y: 0.5 - x * min(1, 0.75 / aspect))
+        let sensor = FrameAspect.sensorFocusPoint(
+            preview: point,
+            landscapeSize: CGSize(width: CGFloat(size.width), height: CGFloat(size.height)),
+            aspect: aspect
+        )
         if device.isFocusPointOfInterestSupported, device.isFocusModeSupported(.autoFocus) {
             device.focusPointOfInterest = sensor
             device.focusMode = .autoFocus
@@ -254,7 +260,7 @@ extension CaptureSession: AVCaptureVideoDataOutputSampleBufferDelegate {
         }
         guard timestamp >= (wide?.after ?? previewAfter) else { return }
         let source = CIImage(cvPixelBuffer: pixelBuffer)
-        let image = source.oriented(.right).cameraPortraitCrop()
+        let image = source.oriented(.right).cameraPortraitCrop(aspect)
         if wide != nil {
             let zoom = mapper.displayZoom(for: device.videoZoomFactor)
             let fov = portraitFOV(sampleBuffer, source: source, cropped: image, device: device)
@@ -292,9 +298,10 @@ extension CaptureSession: AVCaptureVideoDataOutputSampleBufferDelegate {
         }
         let horizontal = ZoomMapper.portraitFOV(landscapeFOV: Double(degrees),
                                                deviceFactor: device.videoZoomFactor,
-                                               shortToLongRatio: source.extent.height / source.extent.width)
-        let aspect = cropped.extent.height / cropped.extent.width
-        return (horizontal, 360 / .pi * atan(tan(horizontal * .pi / 360) * aspect))
+                                               shortToLongRatio: source.extent.height / source.extent.width,
+                                               aspect: Double(aspect.widthOverHeight))
+        let portraitRatio = cropped.extent.height / cropped.extent.width
+        return (horizontal, 360 / .pi * atan(tan(horizontal * .pi / 360) * portraitRatio))
     }
 }
 
@@ -320,7 +327,7 @@ extension CaptureSession: AVCapturePhotoCaptureDelegate {
                 pending.continuation.resume(throwing: CameraServiceError.capture)
                 return
             }
-            pending.continuation.resume(returning: image.cameraPortraitCrop())
+            pending.continuation.resume(returning: image.cameraPortraitCrop(self.aspect))
         }
     }
 

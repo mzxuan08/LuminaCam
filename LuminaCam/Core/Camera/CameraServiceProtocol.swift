@@ -1,16 +1,70 @@
 import CoreImage
 import Foundation
 
-/// All camera images are unfiltered, upright portrait 3:4, with origin (0, 0).
+/// Portrait viewfinder ratios. Width divided by height.
+enum FrameAspect: String, CaseIterable, Sendable {
+    case threeFour = "3:4"
+    case square = "1:1"
+    case fourFive = "4:5"
+
+    var widthOverHeight: CGFloat {
+        switch self {
+        case .threeFour: 3.0 / 4.0
+        case .square: 1
+        case .fourFive: 4.0 / 5.0
+        }
+    }
+
+    /// Centered crop of an upright portrait frame. Origin stays at the source origin.
+    /// Integer sides keep the selected ratio exact, matching the original 3:4 crop.
+    func cropRect(in extent: CGRect) -> CGRect {
+        let unit: CGFloat
+        let width: CGFloat
+        let height: CGFloat
+        switch self {
+        case .threeFour:
+            unit = floor(min(extent.width / 3, extent.height / 4))
+            width = 3 * unit
+            height = 4 * unit
+        case .square:
+            unit = floor(min(extent.width, extent.height))
+            width = unit
+            height = unit
+        case .fourFive:
+            unit = floor(min(extent.width / 4, extent.height / 5))
+            width = 4 * unit
+            height = 5 * unit
+        }
+        guard width > 0, height > 0 else { return extent }
+        return CGRect(x: floor(extent.midX - width / 2),
+                      y: floor(extent.midY - height / 2),
+                      width: width, height: height)
+    }
+
+    /// Map a top-left preview point back to the landscape sensor focus point.
+    static func sensorFocusPoint(preview: CGPoint, landscapeSize: CGSize, aspect: FrameAspect) -> CGPoint {
+        let portrait = CGSize(width: landscapeSize.height, height: landscapeSize.width)
+        let crop = aspect.cropRect(in: CGRect(origin: .zero, size: portrait))
+        let px = min(max(preview.x, 0), 1)
+        let py = min(max(preview.y, 0), 1)
+        let fullX = (crop.minX + px * crop.width) / max(portrait.width, 1)
+        let fullY = (crop.minY + py * crop.height) / max(portrait.height, 1)
+        return CGPoint(x: fullY, y: 1 - fullX)
+    }
+}
+
+/// All camera images are unfiltered, upright portrait frames, with origin (0, 0).
 @MainActor
 protocol CameraServiceProtocol: AnyObject {
     var onFrame: ((CIImage) -> Void)? { get set }
     var zoomRange: ClosedRange<Double> { get }
     var lensStops: [Double] { get }
     var hasFlash: Bool { get }
+    var aspect: FrameAspect { get }
 
     func start() async throws
     func stop()
+    func setAspect(_ aspect: FrameAspect) async throws
     func setZoom(_ zoom: Double) async throws
     /// Unit coordinates in the portrait preview, measured from the top left.
     func focus(at point: CGPoint)
@@ -45,11 +99,8 @@ enum CameraServiceError: LocalizedError {
 
 extension CIImage {
     /// Keep integer dimensions so rendering the extent never adds a transparent edge.
-    func cameraPortraitCrop() -> CIImage {
-        let unit = floor(min(extent.width / 3, extent.height / 4))
-        let crop = CGRect(x: floor(extent.midX - 1.5 * unit),
-                          y: floor(extent.midY - 2 * unit),
-                          width: 3 * unit, height: 4 * unit)
+    func cameraPortraitCrop(_ aspect: FrameAspect = .threeFour) -> CIImage {
+        let crop = aspect.cropRect(in: extent)
         return cropped(to: crop).transformed(by: .init(translationX: -crop.minX, y: -crop.minY))
     }
 }

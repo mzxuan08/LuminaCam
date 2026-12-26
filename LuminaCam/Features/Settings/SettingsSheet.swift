@@ -5,6 +5,7 @@ struct SettingsSheet: View {
     @Bindable var settings: AppSettings
     @Binding var delay: Int
     let preset: FilmPreset
+    var onAspect: (FrameAspect) -> Void = { _ in }
 
     var body: some View {
         NavigationStack {
@@ -16,7 +17,14 @@ struct SettingsSheet: View {
                         Text("3 秒").tag(3)
                         Text("10 秒").tag(10)
                     }
-                    LabeledContent("画幅", value: "3:4")
+                    Picker("画幅", selection: Binding(
+                        get: { settings.aspect },
+                        set: { onAspect($0) }
+                    )) {
+                        ForEach(FrameAspect.allCases, id: \.self) { aspect in
+                            Text(aspect.rawValue).tag(aspect)
+                        }
+                    }
                     LabeledContent("胶片", value: preset.title)
                 }
 

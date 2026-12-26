@@ -23,11 +23,12 @@ struct CameraView: View {
             #else
             let chrome: CGFloat = compact ? 242 : 285
             #endif
-            let width = max(0, min(proxy.size.width, (proxy.size.height - chrome) * 0.75))
+            let ratio = model.settings.aspect.widthOverHeight
+            let width = max(0, min(proxy.size.width, (proxy.size.height - chrome) * ratio))
             VStack(spacing: 0) {
                 toolbar.frame(height: compact ? 48 : 56)
                 finder
-                    .frame(width: width, height: width * 4 / 3)
+                    .frame(width: width, height: width / ratio)
                     .clipShape(.rect(cornerRadius: 18))
                 #if targetEnvironment(simulator)
                 MockMotionHUD(model: model, expanded: $poseHUDExpanded)
@@ -67,7 +68,9 @@ struct CameraView: View {
             if phase == .background { model.stop() }
         }
         .sheet(isPresented: $settings, onDismiss: resume) {
-            SettingsSheet(settings: model.settings, delay: $model.delay, preset: model.preset)
+            SettingsSheet(settings: model.settings, delay: $model.delay, preset: model.preset) { aspect in
+                model.applyAspect(aspect)
+            }
         }
         .sheet(isPresented: $reviewing, onDismiss: resume) {
             if let photo = model.lastPhoto {

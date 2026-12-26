@@ -10,7 +10,9 @@ final class MockCameraService: CameraServiceProtocol {
     var lensStops: [Double] { mapper.lensStops }
     let hasFlash = true
 
+    private(set) var aspect = FrameAspect.threeFour
     private var timer: DispatchSourceTimer?
+    private var source: CIImage?
     private var sample: CIImage?
     private var cachedFrame: CIImage?
     private var zoom = 1.0
@@ -23,7 +25,8 @@ final class MockCameraService: CameraServiceProtocol {
               image.extent.width >= 3, image.extent.height >= 4 else {
             throw CameraServiceError.sample
         }
-        sample = image.cameraPortraitCrop()
+        source = image
+        sample = image.cameraPortraitCrop(aspect)
         refreshFrame()
         let timer = DispatchSource.makeTimerSource(queue: .main)
         let interval = DispatchTimeInterval.nanoseconds(1_000_000_000 / 30)
@@ -39,6 +42,15 @@ final class MockCameraService: CameraServiceProtocol {
         timer = nil
         cachedFrame = nil
         sample = nil
+        source = nil
+    }
+
+    func setAspect(_ aspect: FrameAspect) async throws {
+        self.aspect = aspect
+        guard let source else { return }
+        sample = source.cameraPortraitCrop(aspect)
+        refreshFrame()
+        publishPreview()
     }
 
     func focus(at point: CGPoint) {}
@@ -55,7 +67,10 @@ final class MockCameraService: CameraServiceProtocol {
     func wideFrame() async throws -> WideFrame {
         try Task.checkCancellation()
         guard let sample else { throw CameraServiceError.notRunning }
-        return WideFrame(image: sample, horizontalFOV: 85, verticalFOV: 104, zoom: 0.5,
+        let baseWidth = max(source?.cameraPortraitCrop(.threeFour).extent.width ?? sample.extent.width, 1)
+        let horizontal = 360 / Double.pi * atan(tan(85 * .pi / 360) * Double(sample.extent.width / baseWidth))
+        let vertical = 360 / Double.pi * atan(tan(horizontal * .pi / 360) * Double(sample.extent.height / sample.extent.width))
+        return WideFrame(image: sample, horizontalFOV: horizontal, verticalFOV: vertical, zoom: 0.5,
                          timestamp: ProcessInfo.processInfo.systemUptime)
     }
 

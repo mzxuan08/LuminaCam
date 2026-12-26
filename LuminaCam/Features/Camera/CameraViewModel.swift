@@ -85,6 +85,7 @@ final class CameraViewModel {
         motion.start()
         operation = Task {
             do {
+                try await service.setAspect(settings.aspect)
                 try await service.start()
                 try Task.checkCancellation()
                 hasFlash = service.hasFlash
@@ -125,6 +126,19 @@ final class CameraViewModel {
 
     func focus(at point: CGPoint) {
         if phase == .ready { service.focus(at: point) }
+    }
+
+    func applyAspect(_ aspect: FrameAspect) {
+        guard settings.aspect != aspect || service.aspect != aspect else { return }
+        settings.aspect = aspect
+        if scanning || suggestion != nil { resetComposition() }
+        Task {
+            do {
+                try await service.setAspect(aspect)
+            } catch {
+                message = error.localizedDescription
+            }
+        }
     }
 
     func selectPhotographer(_ value: Photographer) {

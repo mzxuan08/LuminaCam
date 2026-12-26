@@ -145,6 +145,28 @@ final class CameraInteractionTests: XCTestCase {
     }
 
     @MainActor
+    func testAspectChangeRecropsPreviewAndCapture() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults)
+        let model = CameraViewModel(settings: settings)
+        model.start()
+        defer { model.stop() }
+        try await waitForCamera(model)
+        let wide = try XCTUnwrap(model.preview)
+        XCTAssertEqual(wide.extent.width * 4, wide.extent.height * 3, accuracy: 2)
+        model.applyAspect(.square)
+        try await waitUntil { model.preview?.extent.width == model.preview?.extent.height }
+        let square = try XCTUnwrap(model.preview)
+        XCTAssertEqual(square.extent.width, square.extent.height, accuracy: 1)
+        model.shoot()
+        try await waitUntil { model.lastPhoto != nil }
+        XCTAssertEqual(model.lastPhoto?.size.width, model.lastPhoto?.size.height)
+        XCTAssertEqual(settings.aspect, .square)
+    }
+
+    @MainActor
     func testSimulateAlignLocksTheRingsWithoutAutoShutter() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

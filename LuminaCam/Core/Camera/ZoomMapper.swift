@@ -30,8 +30,8 @@ struct ZoomMapper: Sendable {
 
     /// The format FOV describes the long sensor axis, before digital zoom.
     static func portraitFOV(landscapeFOV: Double, deviceFactor: Double,
-                            shortToLongRatio: Double) -> Double {
-        let halfWidth = tan(landscapeFOV * .pi / 360) * min(0.75, shortToLongRatio)
+                            shortToLongRatio: Double, aspect: Double = 0.75) -> Double {
+        let halfWidth = tan(landscapeFOV * .pi / 360) * min(aspect, shortToLongRatio)
         return 360 / .pi * atan(halfWidth / deviceFactor)
     }
 }
