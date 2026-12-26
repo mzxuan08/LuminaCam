@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 struct FramingTarget: Equatable, Sendable {
     let crop: CGRect  // Normalized, top-left origin.
@@ -51,6 +52,31 @@ enum FramingMath {
         return CGRect(x: min(1 - side, max(0, x - side / 2)),
                       y: min(1 - side, max(0, y - side / 2)),
                       width: side, height: side)
+    }
+
+    /// Narrow the source-frame FOV after a digital or optical zoom change.
+    static func fov(source: Double, sourceZoom: Double, currentZoom: Double) -> Double {
+        guard source > 0, source < 180, sourceZoom > 0, currentZoom > 0 else { return source }
+        let half = tan(source * .pi / 360) * sourceZoom / currentZoom
+        return atan(half) * 360 / .pi
+    }
+
+    /// Map remaining yaw/pitch error onto the portrait finder. Positive yaw is right; positive pitch is up.
+    static func screenOffset(yaw: Double, pitch: Double, size: CGSize,
+                             horizontalFOV: Double, verticalFOV: Double) -> CGPoint {
+        let hx = tan(max(horizontalFOV, 1) * .pi / 360)
+        let hy = tan(max(verticalFOV, 1) * .pi / 360)
+        let dx = Double(size.width) / 2 * tan(yaw * .pi / 180) / hx
+        let dy = -Double(size.height) / 2 * tan(pitch * .pi / 180) / hy
+        let limitX = Double(size.width) * 0.42
+        let limitY = Double(size.height) * 0.42
+        return CGPoint(x: min(limitX, max(-limitX, dx)), y: min(limitY, max(-limitY, dy)))
+    }
+
+    /// Roll of the camera's local +X axis away from the horizon, in degrees.
+    static func roll(attitude: simd_quatd) -> Double {
+        let right = attitude.normalized.act(SIMD3<Double>(1, 0, 0))
+        return atan2(right.y, hypot(right.x, right.z)) * 180 / .pi
     }
 }
 

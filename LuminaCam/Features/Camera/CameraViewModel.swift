@@ -1,5 +1,6 @@
 import CoreImage
 import Observation
+import simd
 import UIKit
 
 @MainActor @Observable
@@ -21,9 +22,18 @@ final class CameraViewModel {
 
     let settings: AppSettings
     private let service: any CameraServiceProtocol
+    private let motion: any MotionServiceProtocol
     @ObservationIgnored private var operation: Task<Void, Never>?
     @ObservationIgnored private var pendingZoom: Double?
     @ObservationIgnored private var previous: PreviousFrame?
+    @ObservationIgnored private var reference: simd_quatd?
+    @ObservationIgnored private var aim: simd_quatd?
+    @ObservationIgnored private var sourceFOV: (horizontal: Double, vertical: Double, zoom: Double)?
+    @ObservationIgnored private var finderSize = CGSize(width: 300, height: 400)
+    @ObservationIgnored private var offsetFilter = OffsetEMA()
+    @ObservationIgnored private var hold = AlignmentHold()
+    @ObservationIgnored private var didHapticAlign = false
+    @ObservationIgnored private var didAutoShutter = false
     private(set) var suggestion: Suggestion?
     private(set) var photographer: Photographer = .off
     var scanning: Bool { phase == .analyzing || phase == .reframing }
@@ -35,18 +45,29 @@ final class CameraViewModel {
     private(set) var hasFlash = false
     private(set) var countdown = 0
     private(set) var failure: String?
+    private(set) var aligned = false
+    private(set) var alignmentOffset = CGPoint.zero
+    private(set) var alignmentYaw = 0.0
+    private(set) var alignmentPitch = 0.0
+    private(set) var alignmentRoll = 0.0
     var message: String?
     var flash = false
     var delay = 0
     var preset = FilmPreset.natural
+    #if targetEnvironment(simulator)
+    private(set) var mockYaw = 0.0
+    private(set) var mockPitch = 0.0
+    #endif
 
     init(settings: AppSettings = AppSettings()) {
         self.settings = settings
         #if targetEnvironment(simulator)
         service = MockCameraService()
+        motion = MockMotionService()
         zoom = 0.5
         #else
         service = RealCameraService()
+        motion = RealMotionService()
         zoom = 1
         #endif
     }
@@ -56,6 +77,10 @@ final class CameraViewModel {
         phase = .starting
         failure = nil
         service.onFrame = { [weak self] image in self?.preview = image }
+        motion.onAttitude = { [weak self] attitude, timestamp in
+            self?.handleAttitude(attitude, at: timestamp)
+        }
+        motion.start()
         operation = Task {
             do {
                 try await service.start()
@@ -81,7 +106,10 @@ final class CameraViewModel {
         if scanning, let previous { zoom = previous.zoom }
         previous = nil
         suggestion = nil
+        clearAlignment()
         service.onFrame = nil
+        motion.onAttitude = nil
+        motion.stop()
         service.stop()
         preview = nil
         countdown = 0
@@ -100,6 +128,7 @@ final class CameraViewModel {
         guard phase == .ready || phase == .zooming, value.isFinite else { return }
         suggestion = nil
         previous = nil
+        clearAlignment()
         let range = service.zoomRange
         let target = min(max(value, max(0.5, range.lowerBound)), min(5, range.upperBound))
         // A pinch can deliver updates faster than AVFoundation accepts them.
@@ -135,6 +164,7 @@ final class CameraViewModel {
         let client = settings.client
         let apply = settings.applyRecommendations
         previous = PreviousFrame(zoom: zoom, preset: preset, photographer: photographer)
+        reference = motion.attitude
         phase = .analyzing
         operation = Task {
             do {
@@ -153,6 +183,8 @@ final class CameraViewModel {
                     preset = result.lut
                     photographer = result.photographer
                 }
+                sourceFOV = (frame.horizontalFOV, frame.verticalFOV, frame.zoom)
+                beginAlignment(target)
                 suggestion = Suggestion(composition: result, target: target,
                                         offline: client.isOffline, applied: apply)
                 phase = .ready
@@ -162,6 +194,83 @@ final class CameraViewModel {
                 resetComposition()
             }
         }
+    }
+
+    func updateFinderSize(_ size: CGSize) {
+        guard size.width > 1, size.height > 1 else { return }
+        finderSize = size
+    }
+
+    #if targetEnvironment(simulator)
+    func setMockAttitude(yaw: Double, pitch: Double) {
+        (motion as? MockMotionService)?.set(yaw: yaw, pitch: pitch)
+        mockYaw = yaw
+        mockPitch = pitch
+    }
+
+    func simulateAlign() {
+        guard let aim else { return }
+        (motion as? MockMotionService)?.simulateAlign(to: aim)
+    }
+    #endif
+
+    private func beginAlignment(_ target: FramingTarget) {
+        let origin = reference ?? motion.attitude
+        aim = QuaternionUtils.target(reference: origin, yaw: target.yaw, pitch: target.pitch)
+        offsetFilter.reset()
+        hold = AlignmentHold()
+        didHapticAlign = false
+        didAutoShutter = false
+        aligned = false
+        handleAttitude(motion.attitude, at: ProcessInfo.processInfo.systemUptime)
+    }
+
+    private func handleAttitude(_ attitude: simd_quatd, at timestamp: TimeInterval) {
+        alignmentRoll = FramingMath.roll(attitude: attitude)
+        #if targetEnvironment(simulator)
+        if let mock = motion as? MockMotionService {
+            mockYaw = mock.yaw
+            mockPitch = mock.pitch
+        }
+        #endif
+        guard let aim else { return }
+        let error = QuaternionUtils.error(current: attitude, target: aim)
+        alignmentYaw = error.yaw
+        alignmentPitch = error.pitch
+        let source = sourceFOV ?? (85.0, 104.0, zoom)
+        let horizontal = FramingMath.fov(source: source.horizontal, sourceZoom: source.zoom, currentZoom: zoom)
+        let vertical = FramingMath.fov(source: source.vertical, sourceZoom: source.zoom, currentZoom: zoom)
+        let raw = FramingMath.screenOffset(yaw: error.yaw, pitch: error.pitch, size: finderSize,
+                                           horizontalFOV: horizontal, verticalFOV: vertical)
+        alignmentOffset = offsetFilter.update(raw)
+        let locked = hold.update(yaw: error.yaw, pitch: error.pitch, at: timestamp)
+        if locked, !aligned {
+            aligned = true
+            if !didHapticAlign {
+                didHapticAlign = true
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            }
+            if settings.autoShutter, !didAutoShutter, phase == .ready, countdown == 0 {
+                didAutoShutter = true
+                shoot()
+            }
+        } else if !locked {
+            aligned = false
+        }
+    }
+
+    private func clearAlignment() {
+        reference = nil
+        aim = nil
+        sourceFOV = nil
+        offsetFilter.reset()
+        hold = AlignmentHold()
+        aligned = false
+        alignmentOffset = .zero
+        alignmentYaw = 0
+        alignmentPitch = 0
+        didHapticAlign = false
+        didAutoShutter = false
     }
 
     // Interpolate in stops, so zooming in and out feels equally fast. Never
@@ -189,6 +298,7 @@ final class CameraViewModel {
         operation?.cancel()
         self.previous = nil
         suggestion = nil
+        clearAlignment()
         preset = previous.preset
         photographer = previous.photographer
         // Always restore the device, even if cancellation landed between a
@@ -242,6 +352,7 @@ final class CameraViewModel {
                 lastPhoto = photo
                 suggestion = nil
                 previous = nil
+                clearAlignment()
             } catch {
                 guard !Task.isCancelled else { return }
                 message = error.localizedDescription

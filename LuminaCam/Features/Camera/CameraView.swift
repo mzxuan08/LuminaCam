@@ -15,13 +15,22 @@ struct CameraView: View {
         GeometryReader { proxy in
             let compact = proxy.size.height - proxy.size.width * 4 / 3 < 245
             let size: CGFloat = compact ? 68 : 80
+            #if targetEnvironment(simulator)
+            let chrome: CGFloat = compact ? 246 : 289
+            #else
             let chrome: CGFloat = compact ? 202 : 245
+            #endif
             let width = max(0, min(proxy.size.width, (proxy.size.height - chrome) * 0.75))
             VStack(spacing: 0) {
                 toolbar.frame(height: compact ? 48 : 56)
                 finder
                     .frame(width: width, height: width * 4 / 3)
                     .clipShape(.rect(cornerRadius: 18))
+                #if targetEnvironment(simulator)
+                MockMotionHUD(model: model)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                #endif
                 Spacer(minLength: 6)
                 if filters {
                     FilmStrip(model: model, compact: compact)
@@ -132,6 +141,9 @@ struct CameraView: View {
                 Color.black
                 LiveFilterRenderer(image: model.preview, preset: model.preset)
                     .allowsHitTesting(false)
+                if model.suggestion != nil {
+                    ARAlignmentOverlay(model: model)
+                }
                 if model.settings.grid {
                     Canvas { context, size in
                         var path = Path()
