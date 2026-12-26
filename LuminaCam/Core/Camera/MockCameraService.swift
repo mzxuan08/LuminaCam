@@ -1,0 +1,81 @@
+#if targetEnvironment(simulator)
+import CoreImage
+import Foundation
+
+@MainActor
+final class MockCameraService: CameraServiceProtocol {
+    var onFrame: ((CIImage) -> Void)?
+    private let mapper = ZoomMapper(deviceRange: 1...10, switchOverFactors: [2, 10])
+    var zoomRange: ClosedRange<Double> { mapper.zoomRange }
+    var lensStops: [Double] { mapper.lensStops }
+    let hasFlash = true
+
+    private var timer: DispatchSourceTimer?
+    private var sample: CIImage?
+    private var zoom = 1.0
+
+    func start() async throws {
+        try Task.checkCancellation()
+        guard timer == nil else { return }
+        guard let url = Bundle.main.url(forResource: "Sample", withExtension: "jpg"),
+              let image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]),
+              image.extent.width >= 3, image.extent.height >= 4 else {
+            throw CameraServiceError.sample
+        }
+        sample = image.cameraPortraitCrop()
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        let interval = DispatchTimeInterval.nanoseconds(1_000_000_000 / 30)
+        timer.schedule(deadline: .now() + interval, repeating: interval)
+        timer.setEventHandler { [weak self] in self?.publishPreview() }
+        self.timer = timer
+        timer.activate()
+        publishPreview()
+    }
+
+    func stop() {
+        timer?.cancel()
+        timer = nil
+        sample = nil
+    }
+
+    func focus(at point: CGPoint) {}
+
+    func setZoom(_ zoom: Double) async throws {
+        try Task.checkCancellation()
+        guard sample != nil else { throw CameraServiceError.notRunning }
+        guard zoom.isFinite else { throw CameraServiceError.zoom }
+        self.zoom = mapper.clamped(zoom)
+        publishPreview()
+    }
+
+    func wideFrame() async throws -> WideFrame {
+        try Task.checkCancellation()
+        guard let sample else { throw CameraServiceError.notRunning }
+        return WideFrame(image: sample, horizontalFOV: 85, zoom: 0.5,
+                         timestamp: ProcessInfo.processInfo.systemUptime)
+    }
+
+    func capture(flash: Bool) async throws -> CIImage {
+        try Task.checkCancellation()
+        guard let sample else { throw CameraServiceError.notRunning }
+        let image = frame(sample, at: zoom)
+        return flash ? image.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: 0.65]) : image
+    }
+
+    private func publishPreview() {
+        if let sample { onFrame?(frame(sample, at: zoom)) }
+    }
+
+    private func frame(_ sample: CIImage, at zoom: Double) -> CIImage {
+        // Sample.jpg is the full 0.5× frame. At 1× each dimension halves
+        // around the same center, then scales back to the output resolution.
+        let scale = mapper.deviceFactor(for: zoom)
+        guard scale != 1 else { return sample }
+        let bounds = sample.extent
+        let transform = CGAffineTransform(a: scale, b: 0, c: 0, d: scale,
+                                          tx: (1 - scale) * bounds.midX,
+                                          ty: (1 - scale) * bounds.midY)
+        return sample.transformed(by: transform).cropped(to: bounds)
+    }
+}
+#endif
