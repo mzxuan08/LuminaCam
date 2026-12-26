@@ -24,8 +24,10 @@ final class PersistenceTests: XCTestCase {
         let loaded = try XCTUnwrap(store.load())
         XCTAssertEqual(loaded.preset, .ccdCool)
         XCTAssertEqual(loaded.photographer, .romy)
-        XCTAssertEqual(loaded.original.size, original.size)
-        XCTAssertEqual(loaded.processed.size, processed.size)
+        XCTAssertEqual(loaded.original.cgImage?.width, original.cgImage?.width)
+        XCTAssertEqual(loaded.original.cgImage?.height, original.cgImage?.height)
+        XCTAssertEqual(loaded.processed.cgImage?.width, processed.cgImage?.width)
+        XCTAssertEqual(loaded.processed.cgImage?.height, processed.cgImage?.height)
     }
 
     func testLookAndScenePersistInIsolatedDefaults() throws {
